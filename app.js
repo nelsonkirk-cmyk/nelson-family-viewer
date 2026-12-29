@@ -139,7 +139,7 @@ function horizontalPedigree(){
  const w=Math.max(680,levels.length*235+40),h=Math.max(440,...levels.map(l=>l.length*70+60)),s=makeSvg(w,h),pos=new Map();
  levels.forEach((l,g)=>{const x=120+g*235;s.append(svgEl('text',{x,y:20,'text-anchor':'middle',fill:'#71847b','font-size':11},g?'GEN '+g:'FOCUS'));l.forEach((id,i)=>pos.set(id,{x,y:35+(i+.5)*(h-45)/l.length}))});
  for(const [c,p] of edges){const a=pos.get(c),b=pos.get(p),m=(a.x+b.x)/2;s.append(svgEl('path',{d:'M '+(a.x+85)+' '+a.y+' H '+m+' V '+b.y+' H '+(b.x-85),fill:'none',stroke:tree.pairs.get(p+'|'+c)?.signal?'#8fa99a':'#b77e19','stroke-width':1.2}))}
- for(const [id,p] of pos)boxNode(s,id,p.x,p.y);
+ for(const [id,p] of pos){boxNode(s,id,p.x,p.y);const grade=explicitEvidenceGrade(tree.people.get(id));s.append(svgEl('text',{x:p.x+78,y:p.y+23,'text-anchor':'end','font-size':8,fill:grade.color,'pointer-events':'none'},grade.label.toUpperCase()))}
  $('graphSummary').textContent=seen.size+' unique ancestors and focus · '+(levels.length-1)+' generations';
  s.setAttribute('width',w);s.setAttribute('height',h);s.style.maxWidth='none';s.style.display='block';s.dataset.fullWidth=w;s.dataset.fullHeight=h;return s
 }
@@ -149,3 +149,6 @@ const zoomLabel=document.createElement('span');
 for(const [label,fn] of [['−',()=>applyZoom(zoom/1.3)],['+',()=>applyZoom(zoom*1.3)],['Fit',()=>applyZoom($('chart').clientWidth/Number(chartSvg?.dataset.fullWidth||1))],['Reset',()=>applyZoom(1)]]){const b=document.createElement('button');b.className='btn secondary';b.textContent=label;b.onclick=fn;zoomBar.append(b)}
 zoomBar.append(zoomLabel);$('chart').before(zoomBar);$('chart').style.overflow='auto';$('chart').style.maxHeight='75vh';
 const observer=new MutationObserver(()=>{zoomBar.hidden=view!=='pedigree';if(view==='pedigree'&&chartSvg?.dataset.fullWidth)applyZoom($('chart').clientWidth/Number(chartSvg.dataset.fullWidth))});observer.observe($('chart'),{childList:true});
+
+const evidencePalette={'verified':'#258653','documented':'#258653','strongly supported':'#2469a1','likely':'#926511','candidate':'#7953a5','disputed':'#a45a16','unassessed':'#65736f'};
+function explicitEvidenceGrade(record){const tags=(record?.children||[]).filter(n=>n.tag==='_NFA_IDENTITY_STATUS');const values=[...new Set(tags.map(n=>n.value.trim().toLowerCase()))];const label=values.length===1&&Object.prototype.hasOwnProperty.call(evidencePalette,values[0])?values[0]:'unassessed';return {label,color:evidencePalette[label]}}
