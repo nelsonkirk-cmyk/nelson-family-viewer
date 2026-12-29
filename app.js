@@ -1,0 +1,128 @@
+'use strict';
+const $=id=>document.getElementById(id), by=(sel)=>[...document.querySelectorAll(sel)];
+let tree=null,focus=null,view='pedigree',mode='flags',page=0,loadedName='',chartSvg=null,activePage='overview',timer;
+const sample=`0 HEAD
+1 SOUR Fictional sample
+1 GEDC
+2 VERS 5.5.1
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME Avery /Example/
+1 BIRT
+2 DATE 1981
+1 SOUR @S1@
+0 @I2@ INDI
+1 NAME Morgan /Example/
+1 BIRT
+2 DATE 1955
+1 SOUR @S1@
+0 @I3@ INDI
+1 NAME Rowan /Field/
+1 BIRT
+2 DATE 1957
+1 SOUR @S2@
+0 @I4@ INDI
+1 NAME Ellis /Example/
+1 BIRT
+2 DATE 1929
+1 DEAT
+2 DATE 1998
+1 SOUR @S3@
+0 @I5@ INDI
+1 NAME Clara /Vale/
+1 BIRT
+2 DATE 1932
+1 DEAT
+2 DATE 2006
+1 SOUR @S3@
+0 @I6@ INDI
+1 NAME Taylor /Field/
+1 BIRT
+2 DATE 1931
+1 SOUR @S2@
+0 @I7@ INDI
+1 NAME Robin /Lane/
+1 BIRT
+2 DATE 1934
+1 SOUR @S2@
+0 @I8@ INDI
+1 NAME Arthur /Example/
+1 BIRT
+2 DATE 1902
+0 @I9@ INDI
+1 NAME Jane /Meadow/
+1 BIRT
+2 DATE 1904
+1 SOUR @S3@
+0 @I10@ INDI
+1 NAME Casey /Example/
+1 BIRT
+2 DATE 1984
+1 SOUR @S1@
+0 @F1@ FAM
+1 HUSB @I2@
+1 WIFE @I3@
+1 CHIL @I1@
+1 CHIL @I10@
+1 SOUR @S1@
+0 @F2@ FAM
+1 HUSB @I4@
+1 WIFE @I5@
+1 CHIL @I2@
+1 SOUR @S3@
+0 @F3@ FAM
+1 HUSB @I6@
+1 WIFE @I7@
+1 CHIL @I3@
+1 SOUR @S2@
+0 @F4@ FAM
+1 HUSB @I8@
+1 WIFE @I9@
+1 CHIL @I4@
+0 @S1@ SOUR
+1 TITL Fictional household register
+1 NOTE Illustration only; not a real source.
+0 @S2@ SOUR
+1 TITL Fictional Field family census
+1 NOTE Illustration only; not a real source.
+0 @S3@ SOUR
+1 TITL Fictional Example family history
+1 NOTE Illustration only; not a real source.
+0 TRLR`;
+function toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(timer);timer=setTimeout(()=>$('toast').classList.remove('show'),3600)}
+function go(p){activePage=p;by('.page').forEach(e=>e.classList.toggle('active',e.id===p));by('.nav').forEach(e=>{e.classList.toggle('active',e.dataset.page===p);e.setAttribute('aria-current',e.dataset.page===p?'page':'false')});if(p==='tree'&&tree)renderGraph();if(p==='evidence'&&tree)renderEvidence();window.scrollTo(0,0)}
+by('[data-page]').forEach(b=>b.onclick=()=>go(b.dataset.page));by('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+for(const id of ['loadTop','loadHero','loadTree','loadEmpty','loadEvidence']) $(id).onclick=()=>$('file').click();
+for(const id of ['demo','demoTree'])$(id).onclick=()=>load(sample,'Fictional sample data',true);
+$('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;try{const buf=await f.arrayBuffer(),a=new Uint8Array(buf);let enc=a[0]===255&&a[1]===254?'utf-16le':a[0]===254&&a[1]===255?'utf-16be':'utf-8';load(new TextDecoder(enc).decode(buf),f.name,false)}catch(e){toast('Could not read the file: '+e.message)}$('file').value=''};
+function load(raw,label,isSample){try{const t=Ged.parse(raw);tree=t;loadedName=label;focus=t.people.has('@I1@')?'@I1@':t.people.keys().next().value;view='pedigree';page=0;mode='flags';$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('dataLabel').textContent=isSample?'Fictional sample':'File loaded';$('metricsCaption').textContent=label+' · browser-local dataset';$('fileStatus').textContent=label+' · '+t.people.size.toLocaleString()+' people, loaded locally';metrics(t);$('treeEmpty').hidden=true;$('treeWorkspace').hidden=false;$('evidenceEmpty').hidden=true;$('evidenceWorkspace').hidden=false;$('exportDossier').disabled=false;fillSelect('personSelect','',focus);fillSelect('pathTarget','',null);setView('pedigree');go('tree');toast('Loaded '+t.people.size.toLocaleString()+' individuals'+(t.invalid?' ('+t.invalid+' malformed lines)':''));}catch(e){toast(e.message)}}
+function metrics(t){for(const [id,n] of [['peopleCount',t.people.size],['familyCount',t.families.size],['sourceCount',t.sources.size],['relCount',t.pairs.size],['evSources',t.sources.size],['evCited',[...t.people.values()].filter(p=>p.cites.size).length],['evFlags',t.flags.length],['overviewFlags',t.flags.length]])$(id).textContent=n.toLocaleString()}
+$('clearData').onclick=()=>{tree=null;focus=null;loadedName='';chartSvg=null;$('chart').replaceChildren();$('personCard').replaceChildren();$('evRows').replaceChildren();$('personSelect').replaceChildren();$('pathTarget').replaceChildren();$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('treeEmpty').hidden=false;$('treeWorkspace').hidden=true;$('evidenceEmpty').hidden=false;$('evidenceWorkspace').hidden=true;$('exportDossier').disabled=true;for(const id of ['peopleCount','familyCount','relCount','sourceCount','overviewFlags','evSources','evCited','evFlags','graphSummary','evPage'])$(id).textContent='—';$('fileStatus').textContent='No file loaded · GEDCOM stays on your device';$('dataLabel').textContent='No file loaded';$('metricsCaption').textContent='Open a GEDCOM to calculate statistics';go('overview');toast('Loaded records cleared')};
+function fillSelect(id,query,selected){const select=$(id);const q=query.toLowerCase().trim(),people=[...tree.people.values()].filter(p=>!q||p.name.toLowerCase().includes(q)||p.id.toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name));select.replaceChildren();for(const p of people){const o=document.createElement('option');o.value=p.id;o.textContent=p.name+' · '+p.id+(p.birth?' · '+p.birth:'');select.append(o)}if(selected&&people.some(p=>p.id===selected))select.value=selected;else if(people.length)select.value=people[0].id;}
+$('personQuery').oninput=()=>{if(tree)fillSelect('personSelect',$('personQuery').value,focus)};$('personSelect').onchange=()=>setFocus($('personSelect').value);$('personQuery').onkeydown=e=>{if(e.key==='Enter'&&$('personSelect').value){e.preventDefault();setFocus($('personSelect').value)}};$('personSelect').onkeydown=e=>{if(e.key==='Enter')setFocus($('personSelect').value)};$('pathQuery').oninput=()=>{if(tree)fillSelect('pathTarget',$('pathQuery').value,$('pathTarget').value)};$('depth').onchange=()=>renderGraph();$('pathButton').onclick=()=>renderGraph();$('pathTarget').onchange=()=>renderGraph();
+function setFocus(id){if(!tree?.people.has(id))return;focus=id;$('personQuery').value='';fillSelect('personSelect','',id);renderGraph();}
+function setView(v){view=v;by('.view').forEach(e=>e.classList.toggle('active',e.dataset.view===v));$('pathControls').hidden=v!=='path';renderGraph()}
+by('.view').forEach(b=>b.onclick=()=>setView(b.dataset.view));
+function element(tag,txt,cls){const el=document.createElement(tag);if(txt!==undefined)el.textContent=txt;if(cls)el.className=cls;return el}
+function linkPerson(id){const b=element('button',tree.people.get(id)?.name||id,'personLink');b.onclick=()=>setFocus(id);return b}
+function recordLines(n,depth=0){return n?(' '.repeat(depth*2)+n.tag+(n.value?' '+n.value:'')+'\n'+n.children.map(c=>recordLines(c,depth+1)).join('')):''}
+function personCard(){const p=tree.people.get(focus),c=$('personCard');c.replaceChildren(element('h3',p.name),element('p',p.id,'footnote'));const dl=element('dl');for(const [k,v] of [['Born',p.birth],['Birthplace',p.birthPlace],['Died',p.death]])if(v)dl.append(element('dt',k),element('dd',v));c.append(dl);for(const [k,ids] of [['Parents',p.parents],['Partner roles',p.spouses],['Children',p.childrenIds]]){c.append(element('h4',k));if(ids.length)ids.forEach(id=>c.append(linkPerson(id)));else c.append(element('p','No recorded link','footnote'))}
+c.append(element('h4','Source pointers'));let cites=new Set(p.cites);for(const id of p.familyIds)for(const s of tree.families.get(id)?.cites||[])cites.add(s);if(!cites.size)c.append(element('p','No direct or family source pointer','footnote'));for(const id of cites){const s=tree.sources.get(id),d=element('details');d.append(element('summary',s?.title||id));d.append(element('pre',s?recordLines(s):'Source ID not found'));c.append(d)}const detail=element('details');detail.append(element('summary','Full individual record'),element('pre',recordLines(p)));c.append(detail);for(const id of p.familyIds){const f=tree.families.get(id),d=element('details');d.append(element('summary','Family record '+id),element('pre',recordLines(f)));c.append(d)}}
+const NS='http://www.w3.org/2000/svg';
+function svgEl(tag,attrs={},text){const n=document.createElementNS(NS,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));if(text!==undefined)n.textContent=text;return n}
+function makeSvg(w,h){const s=svgEl('svg',{xmlns:NS,width:w,height:h,viewBox:'0 0 '+w+' '+h,role:'img','aria-label':'Genealogy chart'});s.append(svgEl('rect',{width:w,height:h,fill:'#f8faf6'}));return s}
+function titleNode(g,txt){g.append(svgEl('title',{},txt))}
+function labelName(n,max=25){return n.length>max?n.slice(0,max-1)+'…':n}
+function boxNode(s,id,x,y,w=166,h=55){const p=tree.people.get(id),is=id===focus;const g=svgEl('g',{class:'node',tabindex:'0',role:'button','aria-label':p.name});g.append(svgEl('rect',{x:x-w/2,y:y-h/2,width:w,height:h,rx:8,fill:is?'#216e62':'#e8f0e7',stroke:is?'#18594f':'#a8c0af','stroke-width':1.2}));g.append(svgEl('text',{x,y:y-3,fill:is?'#fff':'#183e35','text-anchor':'middle','font-family':'system-ui,sans-serif','font-size':12,'font-weight':600},labelName(p.name,24)),svgEl('text',{x,y:y+14,fill:is?'#dfeee5':'#607069','text-anchor':'middle','font-family':'system-ui,sans-serif','font-size':10},labelName([p.birth,p.death].filter(Boolean).join(' – ')||id,26)));titleNode(g,p.name);g.addEventListener('click',()=>setFocus(id));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setFocus(id)}});s.append(g)}
+function strokeEdge(s,x1,y1,x2,y2,signal=true){const mid=(y1+y2)/2;s.append(svgEl('path',{d:'M '+x1+' '+y1+' V '+mid+' H '+x2+' V '+y2,fill:'none',stroke:signal?'#8fa99a':'#b77e19','stroke-width':1.4,'stroke-dasharray':signal?'none':'5 4'}))}
+function pedigree(){const depth=Number($('depth').value),a=Ged.ancestors(tree,focus,depth);const levels=a.levels,w=Math.max(680,(Math.max(...levels.map(l=>l.length))+1)*185+30),h=levels.length*115+35,s=makeSvg(w,h),pos=new Map();levels.forEach((l,g)=>{let y=h-65-g*115;l.forEach((id,i)=>pos.set(id,{x:(i+1)*w/(l.length+1),y}));s.append(svgEl('text',{x:12,y:y-34,fill:'#71847b','font-size':11,'font-family':'system-ui'},g===0?'FOCUS':'GEN '+g))});for(const e of a.edges){let p=pos.get(e.parent),c=pos.get(e.child);if(p&&c)strokeEdge(s,c.x,c.y-27,p.x,p.y+27,e.signal)}for(const [id,p] of pos)boxNode(s,id,p.x,p.y);$('graphSummary').textContent=a.seen.size+' unique people · '+(levels.length-1)+' ancestor generations';return s}
+function fan(){const depth=Math.min(6,Number($('depth').value)),cx=350,cy=350,R=320,s=makeSvg(700,700),rStep=R/(depth+1);let count=0;const point=(r,a)=>[cx+r*Math.cos(a),cy+r*Math.sin(a)];function segment(id,g,a,b,branch){if(g>depth||!id||!tree.people.has(id)||branch.has(id))return;count++;const p=tree.people.get(id),r0=g*rStep,r1=(g+1)*rStep,a1=a+.005,b1=b-.005,[x1,y1]=point(r1,a1),[x2,y2]=point(r1,b1),[x3,y3]=point(r0,b1),[x4,y4]=point(r0,a1),big=b1-a1>Math.PI?1:0;const gr=svgEl('g',{class:'node',tabindex:0,role:'button','aria-label':p.name});gr.append(svgEl('path',{d:'M'+x1+','+y1+' A'+r1+','+r1+' 0 '+big+' 1 '+x2+','+y2+' L'+x3+','+y3+' A'+r0+','+r0+' 0 '+big+' 0 '+x4+','+y4+' Z',fill:g%2?'#dce9df':'#edf2e9',stroke:'#a9bdad'}));titleNode(gr,p.name);let [tx,ty]=point((r0+r1)/2,(a+b)/2);if((b-a)*(r0+r1)/2>48)gr.append(svgEl('text',{x:tx,y:ty,'text-anchor':'middle','font-size':g>3?9:11,'font-family':'system-ui',fill:'#254e42','dominant-baseline':'middle'},labelName(p.name,g>3?12:18)));gr.addEventListener('click',()=>setFocus(id));gr.addEventListener('keydown',e=>{if(e.key==='Enter')setFocus(id)});s.append(gr);const ps=p.parents,next=new Set([...branch,id]);ps.forEach((parent,i)=>segment(parent,g+1,a+(b-a)*i/Math.max(2,ps.length),a+(b-a)*(i+1)/Math.max(2,ps.length),next))}
+const p=tree.people.get(focus);p.parents.forEach((id,i)=>segment(id,1,-Math.PI/2+2*Math.PI*i/Math.max(2,p.parents.length),-Math.PI/2+2*Math.PI*(i+1)/Math.max(2,p.parents.length),new Set([focus])));s.append(svgEl('circle',{cx,cy,r:rStep,fill:'#216e62',stroke:'#1c5649'}),svgEl('text',{x:cx,y:cy,'text-anchor':'middle','font-family':'system-ui','font-size':11,fill:'white','font-weight':600},labelName(p.name,18)));$('graphSummary').textContent=(count+1)+' displayed ancestor positions · fan repeats collapsed ancestors';return s}
+function household(){const p=tree.people.get(focus),rows=[p.parents,[focus,...p.spouses],p.childrenIds],w=Math.max(690,(Math.max(...rows.map(r=>r.length))+1)*185+30),s=makeSvg(w,360),pos=new Map();rows.forEach((r,i)=>r.forEach((id,j)=>pos.set(id,{x:(j+1)*w/(r.length+1),y:60+i*120})));for(const id of p.parents){let a=pos.get(id),b=pos.get(focus);strokeEdge(s,b.x,b.y-27,a.x,a.y+27,tree.pairs.get(id+'|'+focus)?.signal)}for(const id of p.childrenIds){let a=pos.get(id),b=pos.get(focus);strokeEdge(s,a.x,a.y-27,b.x,b.y+27,tree.pairs.get(focus+'|'+id)?.signal)}for(const id of p.spouses){const a=pos.get(id),b=pos.get(focus);s.append(svgEl('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#658d7d','stroke-width':2}))}for(const [id,pt] of pos)boxNode(s,id,pt.x,pt.y);$('graphSummary').textContent=pos.size+' people in recorded household roles';return s}
+function kinship(){let ids=Ged.path(tree,focus,$('pathTarget').value),w=550,s=makeSvg(w,Math.max(180,ids.length*100+50));if(!ids.length){s.append(svgEl('text',{x:w/2,y:90,'text-anchor':'middle',fill:'#627271','font-family':'system-ui'},'No recorded family path found.'));$('graphSummary').textContent='No recorded path';return s}ids.forEach((id,i)=>{let y=60+i*100;if(i){const before=ids[i-1],a=tree.people.get(before);const term=a.parents.includes(id)?'Parent':a.childrenIds.includes(id)?'Child':'Partner role';strokeEdge(s,w/2,y-28,w/2,y-72,true);s.append(svgEl('text',{x:w/2+12,y:y-48,'font-size':11,fill:'#698178'},term))}boxNode(s,id,w/2,y,220)});$('graphSummary').textContent=(ids.length-1)+' recorded relationship steps';return s}
+function renderGraph(){if(!tree||!focus)return;chartSvg=({pedigree,fan,household,path:kinship}[view])();$('chart').replaceChildren(chartSvg);personCard()}
+function save(name,content,type){const b=new Blob([content],{type}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),500)}
+$('downloadSvg').onclick=()=>{if(chartSvg){save('Nelson-chart.svg',new XMLSerializer().serializeToString(chartSvg),'image/svg+xml');toast('Chart downloaded locally — may contain private records')}}
+function setMode(v){mode=v;page=0;by('.evMode').forEach(e=>e.classList.toggle('active',e.dataset.mode===v));renderEvidence()}by('.evMode').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));$('evSearch').oninput=()=>{page=0;renderEvidence()};$('prevEv').onclick=()=>{page=Math.max(0,page-1);renderEvidence()};$('nextEv').onclick=()=>{page++;renderEvidence()};
+function renderEvidence(){if(!tree)return;const q=$('evSearch').value.toLowerCase(),isFlag=mode==='flags',rows=isFlag?tree.flags.filter(e=>[tree.people.get(e.parent)?.name,tree.people.get(e.child)?.name,e.parent,e.child,...e.families].join(' ').toLowerCase().includes(q)):[...tree.sources.values()].filter(s=>[s.title,s.id,s.author,s.publication,recordLines(s)].join(' ').toLowerCase().includes(q)).sort((a,b)=>a.title.localeCompare(b.title));let pages=Math.max(1,Math.ceil(rows.length/20));page=Math.min(page,pages-1);const header=element('tr');(isFlag?['Parent','Child','Family record','Disposition']:['Source ID','Title & evidence','Attribution']).forEach(v=>header.append(element('th',v)));$('evHead').replaceChildren(header);$('evRows').replaceChildren();for(const r of rows.slice(page*20,page*20+20)){const tr=element('tr');if(isFlag){for(const id of [r.parent,r.child]){let td=element('td'),button=element('button',tree.people.get(id).name);button.onclick=()=>{setFocus(id);go('tree')};td.append(button);tr.append(td)}tr.append(element('td',r.families.join(', ')),element('td','Review — no shared or family source pointer'))}else{const td=element('td'),det=element('details');det.append(element('summary',r.title),element('pre',recordLines(r)));td.append(det);tr.append(element('td',r.id),td,element('td',[r.author,r.publication].filter(Boolean).join(' · ')||'Not recorded'))}$('evRows').append(tr)}if(!rows.length){const tr=element('tr'),td=element('td','No matching records');td.colSpan=isFlag?4:3;tr.append(td);$('evRows').append(tr)}$('evPage').textContent=rows.length+' records · Page '+(page+1)+' of '+pages;$('prevEv').disabled=page===0;$('nextEv').disabled=page>=pages-1}
+$('exportDossier').onclick=()=>{if(!tree)return;const d={file:loadedName,generatedAt:new Date().toISOString(),warning:'Private local export. Citation signals are not proof and do not establish biological relationships.',people:tree.people.size,families:tree.families.size,relationships:tree.pairs.size,sources:tree.sources.size,malformedLines:tree.invalid,danglingFamilyRoles:tree.dangling,reviewSignals:tree.flags.map(e=>({...e,parentName:tree.people.get(e.parent).name,childName:tree.people.get(e.child).name})),sourceCatalog:[...tree.sources.values()].map(s=>({id:s.id,title:s.title,record:recordLines(s)}))};save('Nelson-evidence-dossier.json',JSON.stringify(d,null,2),'application/json');toast('Dossier downloaded locally — keep it private')};

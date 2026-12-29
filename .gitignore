@@ -1,0 +1,13 @@
+*.ged
+*.gedcom
+*.ged.bin
+*.zip
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.svg
+*dossier*.json
+private/
+data/
