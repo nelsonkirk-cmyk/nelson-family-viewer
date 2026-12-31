@@ -46,3 +46,45 @@
 
 .pedigree-parent-link:is(:hover, :focus) rect { fill: #e1eee7; }
 .pedigree-parent-link:focus-visible rect { stroke: #216e62; stroke-width: 2px; }
+
+.chartControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.chartControls .btn { min-height: 40px; padding: 5px 9px; }
+.chartControls .btn[aria-pressed="true"] { color: #174d41; background: #e4f0e9; border-color: #79a18c; }
+.zoomLevel { min-width: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
+.chartControls select { max-width: 100%; }
+#chart.scalableChart {
+  height: clamp(260px, 64vh, 760px);
+  height: clamp(260px, 64dvh, 760px);
+  min-height: 0;
+  max-height: none;
+  overscroll-behavior: contain;
+}
+.expandedChart {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #fff;
+}
+.expandedChart .graphPanel {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+.expandedChart #chart.scalableChart { flex: 1 0 155px; height: auto; }
+.expandedChart .graphhead { padding: 6px 12px; }
+.expandedChart #chartLegend { flex: 0 0 auto; }
+body:has(.expandedChart[open]) { overflow: hidden; }

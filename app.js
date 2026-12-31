@@ -169,6 +169,7 @@ $('showFrontier').onclick = () => {
 
 function renderGraph() {
   if (!tree || !focus) return;
+  const previous = chartViewport();
   const showEndpoints = view === 'endpoints';
   $('endpointPanel').hidden = !showEndpoints;
   $('chart').hidden = showEndpoints;
@@ -183,9 +184,16 @@ function renderGraph() {
   $('frontierToggle').setAttribute('aria-pressed', String(showFrontier));
   if (view === 'pedigree') traceParents(tracedPerson);
   else personCard();
+  updateChartViewport(previous);
 }
 function save(name,content,type){const b=new Blob([content],{type}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),500)}
-$('downloadSvg').onclick=()=>{if(chartSvg){save('Nelson-chart.svg',new XMLSerializer().serializeToString(chartSvg),'image/svg+xml');toast('Chart downloaded locally — may contain private records')}}
+$('downloadSvg').onclick = () => {
+  if (!chartSvg) return;
+  const copy = chartSvg.cloneNode(true);
+  copy.removeAttribute('style');
+  save('Nelson-chart.svg', new XMLSerializer().serializeToString(copy), 'image/svg+xml');
+  toast('Chart downloaded locally — may contain private records');
+};
 function setMode(v){mode=v;page=0;by('.evMode').forEach(e=>e.classList.toggle('active',e.dataset.mode===v));renderEvidence()}by('.evMode').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));$('evSearch').oninput=()=>{page=0;renderEvidence()};$('prevEv').onclick=()=>{page=Math.max(0,page-1);renderEvidence()};$('nextEv').onclick=()=>{page++;renderEvidence()};
 function renderEvidence(){if(!tree)return;const q=$('evSearch').value.toLowerCase(),isFlag=mode==='flags',rows=isFlag?tree.flags.filter(e=>[tree.people.get(e.parent)?.name,tree.people.get(e.child)?.name,e.parent,e.child,...e.families].join(' ').toLowerCase().includes(q)):[...tree.sources.values()].filter(s=>[s.title,s.id,s.author,s.publication,recordLines(s)].join(' ').toLowerCase().includes(q)).sort((a,b)=>a.title.localeCompare(b.title));let pages=Math.max(1,Math.ceil(rows.length/20));page=Math.min(page,pages-1);const header=element('tr');(isFlag?['Parent','Child','Family record','Disposition']:['Source ID','Title & evidence','Attribution']).forEach(v=>header.append(element('th',v)));$('evHead').replaceChildren(header);$('evRows').replaceChildren();for(const r of rows.slice(page*20,page*20+20)){const tr=element('tr');if(isFlag){for(const id of [r.parent,r.child]){let td=element('td'),button=element('button',tree.people.get(id).name);button.onclick=()=>{setFocus(id);go('tree')};td.append(button);tr.append(td)}tr.append(element('td',r.families.join(', ')),element('td','Review — no shared or family source pointer'))}else{const td=element('td'),det=element('details');det.append(element('summary',r.title),element('pre',recordLines(r)));td.append(det);tr.append(element('td',r.id),td,element('td',[r.author,r.publication].filter(Boolean).join(' · ')||'Not recorded'))}$('evRows').append(tr)}if(!rows.length){const tr=element('tr'),td=element('td','No matching records');td.colSpan=isFlag?4:3;tr.append(td);$('evRows').append(tr)}$('evPage').textContent=rows.length+' records · Page '+(page+1)+' of '+pages;$('prevEv').disabled=page===0;$('nextEv').disabled=page>=pages-1}
 $('exportDossier').onclick=()=>{if(!tree)return;const d={file:loadedName,generatedAt:new Date().toISOString(),warning:'Private local export. Citation signals are not proof and do not establish biological relationships.',people:tree.people.size,families:tree.families.size,relationships:tree.pairs.size,sources:tree.sources.size,malformedLines:tree.invalid,danglingFamilyRoles:tree.dangling,reviewSignals:tree.flags.map(e=>({...e,parentName:tree.people.get(e.parent).name,childName:tree.people.get(e.child).name})),sourceCatalog:[...tree.sources.values()].map(s=>({id:s.id,title:s.title,record:recordLines(s)}))};save('Nelson-evidence-dossier.json',JSON.stringify(d,null,2),'application/json');toast('Dossier downloaded locally — keep it private')};
@@ -436,26 +444,160 @@ function traceParents(id, reveal = false) {
 
 $('traceCenter').onclick = () => setFocus(tracedPerson);
 $('traceClear').onclick = () => traceParents(null);
-const zoomBar=document.createElement('div');zoomBar.className='actions';let zoom=1;
-function applyZoom(z){if(!chartSvg?.dataset.fullWidth)return;zoom=Math.max(.01,Math.min(3,z));chartSvg.style.width=(Number(chartSvg.dataset.fullWidth)*zoom)+'px';chartSvg.style.height=(Number(chartSvg.dataset.fullHeight)*zoom)+'px';zoomLabel.textContent=Math.round(zoom*100)+'%'}
-const zoomLabel=document.createElement('span');
-for(const [label,fn] of [['−',()=>applyZoom(zoom/1.3)],['+',()=>applyZoom(zoom*1.3)],['Fit',()=>applyZoom($('chart').clientWidth/Number(chartSvg?.dataset.fullWidth||1))],['Reset',()=>applyZoom(1)],['Download SVG',()=>{if(!chartSvg)return;const copy=chartSvg.cloneNode(true);copy.removeAttribute('style');const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)],{type:'image/svg+xml'}));const a=document.createElement('a');a.href=url;a.download='family-tree.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}]]){const b=document.createElement('button');b.className='btn secondary';b.textContent=label;b.onclick=fn;zoomBar.append(b)}
-const edgeFilter=element('select');for(const [v,t] of [['all','All relationships'],['assessed','Assessed relationships'],['disputed','Needs review'],['unassessed','Not yet assessed']]){const o=element('option',t);o.value=v;edgeFilter.append(o)}edgeFilter.onchange=()=>{if(tree)renderGraph()};zoomBar.append(zoomLabel,edgeFilter);$('chart').before(zoomBar);$('chart').style.overflow='auto';$('chart').style.maxHeight='75vh';
-let viewportRoot;
-const observer = new MutationObserver(() => {
-  zoomBar.hidden = !chartSvg?.dataset.fullWidth;
-  const root = chartSvg?.dataset.pedigreeRoot;
-  const fit = $('chart').clientWidth / Number(chartSvg?.dataset.fullWidth);
-  if (root) {
-    const sameRoot = viewportRoot === root;
-    applyZoom(sameRoot ? zoom : Math.max(1, fit));
-    if (!sameRoot) revealPedigreeNode(chartSvg.querySelector('[data-person]'));
-  } else if (chartSvg?.dataset.fullWidth) {
-    applyZoom(fit);
+const chart = $('chart');
+const zoomBar = element('div', undefined, 'chartControls');
+zoomBar.setAttribute('role', 'group');
+zoomBar.setAttribute('aria-label', 'Chart zoom');
+const zoomLabel = element('output', '100%', 'zoomLevel');
+zoomLabel.setAttribute('aria-label', 'Zoom level');
+const edgeFilter = element('select');
+edgeFilter.setAttribute('aria-label', 'Relationship evidence filter');
+for (const [value, text] of [['all','All relationships'], ['assessed','Assessed relationships'],
+  ['disputed','Needs review'], ['unassessed','Not yet assessed']]) {
+  const option = element('option', text);
+  option.value = value;
+  edgeFilter.append(option);
+}
+edgeFilter.onchange = () => renderGraph();
+
+let zoom = 1;
+let zoomMode = 'read';
+let viewportKey;
+let readingAnchor;
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const graphPanel = chart.closest('.graphPanel');
+const expandedChart = element('dialog', undefined, 'expandedChart');
+expandedChart.setAttribute('aria-label', 'Expanded genealogy chart');
+document.body.append(expandedChart);
+
+function chartViewport() {
+  if (!chartSvg?.dataset.fullWidth || !chart.clientWidth) return null;
+  const frame = chart.getBoundingClientRect();
+  const drawing = chartSvg.getBoundingClientRect();
+  return {
+    x:clamp((frame.left + chart.clientWidth / 2 - drawing.left) / drawing.width, 0, 1),
+    y:clamp((frame.top + chart.clientHeight / 2 - drawing.top) / drawing.height, 0, 1)
+  };
+}
+
+function moveChartTo(anchor) {
+  const frame = chart.getBoundingClientRect();
+  const drawing = chartSvg.getBoundingClientRect();
+  chart.scrollLeft += drawing.left + drawing.width * anchor.x - (frame.left + chart.clientWidth / 2);
+  chart.scrollTop += drawing.top + drawing.height * anchor.y - (frame.top + chart.clientHeight / 2);
+}
+
+function applyZoom(scale, anchor) {
+  const width = Number(chartSvg.dataset.fullWidth);
+  const height = Number(chartSvg.dataset.fullHeight);
+  zoom = clamp(scale, .0001, 3);
+  chartSvg.style.width = width * zoom + 'px';
+  chartSvg.style.height = height * zoom + 'px';
+  chartSvg.style.marginTop = Math.max(0, (chart.clientHeight - height * zoom) / 2) + 'px';
+  zoomLabel.textContent = (zoom * 100).toLocaleString(undefined,
+    {maximumFractionDigits:zoom < .1 ? 1 : 0}) + '%';
+  if (anchor) moveChartTo(anchor);
+  fitButton.setAttribute('aria-pressed', String(zoomMode === 'fit'));
+  readButton.setAttribute('aria-pressed', String(zoomMode === 'read'));
+}
+
+function scaleForScreen(anchor) {
+  if (!chartSvg?.dataset.fullWidth || !chart.clientWidth || !chart.clientHeight) return;
+  if (zoomMode === 'fit') {
+    const fit = Math.min(chart.clientWidth / Number(chartSvg.dataset.fullWidth),
+      chart.clientHeight / Number(chartSvg.dataset.fullHeight), 1);
+    applyZoom(fit, {x:.5,y:.5});
+  } else if (zoomMode === 'read') {
+    applyZoom(clamp(chart.clientWidth / 280, .85, 1.25), anchor);
+  } else {
+    applyZoom(zoom, anchor);
   }
-  viewportRoot = root;
+}
+
+function adjustZoom(factor) {
+  const anchor = chartViewport();
+  zoomMode = 'manual';
+  applyZoom(zoom * factor, anchor);
+}
+
+function chartButton(label, title, action) {
+  const button = element('button', label, 'btn secondary');
+  button.type = 'button';
+  button.title = title;
+  button.onclick = action;
+  return button;
+}
+
+const less = chartButton('−', 'Zoom out', () => adjustZoom(1 / 1.25));
+less.setAttribute('aria-label', 'Zoom out');
+const more = chartButton('+', 'Zoom in', () => adjustZoom(1.25));
+more.setAttribute('aria-label', 'Zoom in');
+const fitButton = chartButton('Fit', 'Fit the whole chart on screen', () => {
+  if (zoomMode !== 'fit') readingAnchor = chartViewport();
+  zoomMode = 'fit';
+  scaleForScreen();
 });
-observer.observe($('chart'), {childList:true});
+const readButton = chartButton('Read', 'Return to readable text size', () => {
+  const anchor = (zoomMode === 'fit' && readingAnchor) || chartViewport();
+  zoomMode = 'read';
+  scaleForScreen(anchor);
+});
+let panelLocation;
+const expandButton = chartButton('Expand', 'Use the available screen for the chart', () => {
+  if (expandedChart.open) {
+    closeExpandedChart();
+    return;
+  }
+  const anchor = chartViewport();
+  panelLocation = graphPanel.parentNode;
+  expandedChart.append(graphPanel);
+  expandedChart.showModal();
+  expandButton.textContent = 'Done';
+  expandButton.setAttribute('aria-pressed', 'true');
+  scaleForScreen(anchor);
+  expandButton.focus({preventScroll:true});
+});
+expandButton.setAttribute('aria-pressed', 'false');
+function closeExpandedChart() {
+  const anchor = chartViewport();
+  expandedChart.close();
+  panelLocation.prepend(graphPanel);
+  expandButton.textContent = 'Expand';
+  expandButton.setAttribute('aria-pressed', 'false');
+  scaleForScreen(anchor);
+  expandButton.focus({preventScroll:true});
+}
+expandedChart.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeExpandedChart();
+});
+zoomBar.append(less, zoomLabel, more, fitButton, readButton, expandButton, edgeFilter);
+$('frontierControls').before(zoomBar);
+
+function updateChartViewport(previous) {
+  const scalable = Boolean(chartSvg?.dataset.fullWidth);
+  zoomBar.hidden = !scalable;
+  chart.classList.toggle('scalableChart', scalable);
+  if (!scalable || !chart.clientWidth) {
+    viewportKey = null;
+    return;
+  }
+  const key = view + '|' + focus;
+  const sameChart = key === viewportKey && previous;
+  if (!sameChart) {
+    zoomMode = view === 'pedigree' ? 'read' : 'fit';
+    readingAnchor = null;
+  }
+  viewportKey = key;
+  scaleForScreen(sameChart || null);
+  if (!sameChart && view === 'pedigree') revealPedigreeNode(chartSvg.querySelector('[data-person]'));
+}
+
+new ResizeObserver(() => {
+  if (!chart.clientWidth || !chartSvg?.dataset.fullWidth) return;
+  if (!viewportKey) updateChartViewport(null);
+  else scaleForScreen(chartViewport());
+}).observe(chart);
 
 const evidencePalette={'verified':'#258653','accepted baseline':'#548773','documented':'#258653','strongly supported':'#2469a1','supported':'#438c91','qualified':'#9b7027','likely':'#926511','candidate':'#7953a5','disputed':'#a45a16','unassessed':'#65736f'};
 function explicitEvidenceGrade(record){const tags=(record?.children||[]).filter(n=>n.tag==='_NFA_IDENTITY_STATUS');const values=[...new Set(tags.map(n=>n.value.trim().toLowerCase()))];const label=values.length===1&&Object.prototype.hasOwnProperty.call(evidencePalette,values[0])?values[0]:'unassessed';return {label,color:evidencePalette[label]}}
