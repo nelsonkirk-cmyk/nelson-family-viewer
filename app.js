@@ -3,6 +3,9 @@ const $=id=>document.getElementById(id), by=(sel)=>[...document.querySelectorAll
 let evidenceRegister=new Map(),gedHash='',tree=null,focus=null,view='pedigree',mode='flags',page=0,loadedName='',chartSvg=null,activePage='overview',timer;
 let tracedPerson = null;
 let showFrontier = false;
+let branchTrail = [];
+let branchTarget = '';
+let branchAncestors = [];
 const frontierGrades = new Set(['candidate', 'provisional', 'unproven']);
 const sample=`0 HEAD
 1 SOUR Fictional sample
@@ -98,9 +101,9 @@ by('[data-page]').forEach(b=>b.onclick=()=>go(b.dataset.page));by('[data-go]').f
 for(const id of ['loadTop','loadHero','loadTree','loadEmpty','loadEvidence']) $(id).onclick=()=>$('file').click();
 for(const id of ['demo','demoTree'])$(id).onclick=()=>load(sample,'Fictional sample data',true);
 $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;if(/\.zip$/i.test(f.name)){try{await openPackage(f)}catch(e){toast(e.message)}finally{$('file').value=''}return}try{const buf=await f.arrayBuffer(),a=new Uint8Array(buf);let enc=a[0]===255&&a[1]===254?'utf-16le':a[0]===254&&a[1]===255?'utf-16be':'utf-8';const raw=new TextDecoder(enc).decode(buf);if(load(raw,f.name,false)){gedHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),b=>b.toString(16).padStart(2,'0')).join('');if(confirm('Remember this private tree in this browser? Anyone using this browser profile may access it.')) await rememberTree(raw,f.name);else await forgetTree()}}catch(e){toast('Could not read the file: '+e.message)}$('file').value=''};
-function load(raw,label,isSample){try{evidenceRegister.clear();gedHash='';queueMicrotask(refreshAssessments);const t=Ged.parse(raw);tree=t;tracedPerson=null;showFrontier=false;loadedName=label;focus=t.people.has('@I1@')?'@I1@':t.people.keys().next().value;view='pedigree';page=0;mode='flags';$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('endpointQuery').value='';$('endpointMissing').value='';$('dataLabel').textContent=isSample?'Fictional sample':'File loaded';$('metricsCaption').textContent=label+' · browser-local dataset';$('fileStatus').textContent=label+' · '+t.people.size.toLocaleString()+' people, loaded locally';metrics(t);$('treeEmpty').hidden=true;$('treeWorkspace').hidden=false;$('evidenceEmpty').hidden=true;$('evidenceWorkspace').hidden=false;$('exportDossier').disabled=false;fillSelect('personSelect','',focus);fillSelect('pathTarget','',null);setView('pedigree');go('tree');toast('Loaded '+t.people.size.toLocaleString()+' individuals'+(t.invalid?' ('+t.invalid+' malformed lines)':''));return true;}catch(e){toast(e.message);return false}}
+function load(raw,label,isSample){try{evidenceRegister.clear();gedHash='';queueMicrotask(refreshAssessments);const t=Ged.parse(raw);tree=t;clearBranch();tracedPerson=null;showFrontier=false;loadedName=label;focus=t.people.has('@I1@')?'@I1@':t.people.keys().next().value;view='pedigree';page=0;mode='flags';$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('endpointQuery').value='';$('endpointMissing').value='';$('dataLabel').textContent=isSample?'Fictional sample':'File loaded';$('metricsCaption').textContent=label+' · browser-local dataset';$('fileStatus').textContent=label+' · '+t.people.size.toLocaleString()+' people, loaded locally';metrics(t);$('treeEmpty').hidden=true;$('treeWorkspace').hidden=false;$('evidenceEmpty').hidden=true;$('evidenceWorkspace').hidden=false;$('exportDossier').disabled=false;fillSelect('personSelect','',focus);fillSelect('pathTarget','',null);if (!openBranchShortcut()) setView('pedigree');go('tree');toast('Loaded '+t.people.size.toLocaleString()+' individuals'+(t.invalid?' ('+t.invalid+' malformed lines)':''));return true;}catch(e){toast(e.message);return false}}
 function metrics(t){for(const [id,n] of [['peopleCount',t.people.size],['familyCount',t.families.size],['sourceCount',t.sources.size],['relCount',t.pairs.size],['evSources',t.sources.size],['evCited',[...t.people.values()].filter(p=>p.cites.size).length],['evFlags',t.flags.length],['overviewFlags',t.flags.length]])$(id).textContent=n.toLocaleString()}
-$('clearData').onclick=async()=>{await forgetTree();evidenceRegister.clear();gedHash='';tree=null;refreshAssessments();focus=null;tracedPerson=null;loadedName='';chartSvg=null;$('traceParents').replaceChildren();$('traceStatus').textContent='';$('chart').replaceChildren();$('endpointRows').replaceChildren();$('endpointCount').textContent='';$('endpointQuery').value='';$('graphSummary').textContent='';$('personCard').replaceChildren();$('evRows').replaceChildren();$('personSelect').replaceChildren();$('pathTarget').replaceChildren();$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('treeEmpty').hidden=false;$('treeWorkspace').hidden=true;$('evidenceEmpty').hidden=false;$('evidenceWorkspace').hidden=true;$('exportDossier').disabled=true;for(const id of ['peopleCount','familyCount','relCount','sourceCount','overviewFlags','evSources','evCited','evFlags','graphSummary','evPage'])$(id).textContent='—';$('fileStatus').textContent='No file loaded · GEDCOM stays on your device';$('dataLabel').textContent='No file loaded';$('metricsCaption').textContent='Open a GEDCOM to calculate statistics';go('overview');toast('Loaded records cleared')};
+$('clearData').onclick=async()=>{await forgetTree();evidenceRegister.clear();gedHash='';tree=null;clearBranch();refreshAssessments();focus=null;tracedPerson=null;loadedName='';chartSvg=null;$('traceParents').replaceChildren();$('traceStatus').textContent='';$('chart').replaceChildren();$('endpointRows').replaceChildren();$('endpointCount').textContent='';$('endpointQuery').value='';$('graphSummary').textContent='';$('personCard').replaceChildren();$('evRows').replaceChildren();$('personSelect').replaceChildren();$('pathTarget').replaceChildren();$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('treeEmpty').hidden=false;$('treeWorkspace').hidden=true;$('evidenceEmpty').hidden=false;$('evidenceWorkspace').hidden=true;$('exportDossier').disabled=true;for(const id of ['peopleCount','familyCount','relCount','sourceCount','overviewFlags','evSources','evCited','evFlags','graphSummary','evPage'])$(id).textContent='—';$('fileStatus').textContent='No file loaded · GEDCOM stays on your device';$('dataLabel').textContent='No file loaded';$('metricsCaption').textContent='Open a GEDCOM to calculate statistics';go('overview');toast('Loaded records cleared')};
 function fillSelect(id,query,selected){const select=$(id);const q=query.toLowerCase().trim(),people=[...tree.people.values()].filter(p=>!q||p.name.toLowerCase().includes(q)||p.id.toLowerCase().includes(q)||(p.birthPlace||'').toLowerCase().includes(q)||(p.children||[]).some(n=>['NAME','ALIA'].includes(n.tag)&&String(n.value).toLowerCase().includes(q))).sort((a,b)=>a.name.localeCompare(b.name));select.replaceChildren();for(const p of people){const o=document.createElement('option');o.value=p.id;o.textContent=p.name+' · '+p.id+(p.birth?' · '+p.birth:'');select.append(o)}if(selected&&people.some(p=>p.id===selected))select.value=selected;else if(people.length)select.value=people[0].id;}
 $('personQuery').oninput=()=>{if(!tree)return;fillSelect('personSelect',$('personQuery').value,focus);if($('personSelect').options.length===1){focus=$('personSelect').value;tracedPerson=null;renderGraph()}};const focusButton=element('button','Show selected person','btn primary');$('personSelect').after(focusButton);focusButton.onclick=()=>setFocus($('personSelect').value);$('personSelect').onchange=()=>setFocus($('personSelect').value);$('personQuery').onkeydown=e=>{if(e.key==='Enter'&&$('personSelect').value){e.preventDefault();setFocus($('personSelect').value)}};$('personSelect').onkeydown=e=>{if(e.key==='Enter')setFocus($('personSelect').value)};$('pathQuery').oninput=()=>{if(tree)fillSelect('pathTarget',$('pathQuery').value,$('pathTarget').value)};$('depth').onchange=()=>renderGraph();$('pathButton').onclick=()=>renderGraph();$('pathTarget').onchange=()=>renderGraph();
 function setFocus(id){if(!tree?.people.has(id))return;focus=id;tracedPerson=null;$('personQuery').value='';fillSelect('personSelect','',id);renderGraph();}
@@ -167,22 +170,174 @@ $('showFrontier').onclick = () => {
   $('frontierToggle').focus({preventScroll:true});
 };
 
+function openBranchShortcut() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const root = params.get('branch');
+  if (!root || !tree.people.has(root)) return false;
+  focus = root;
+  fillSelect('personSelect', '', focus);
+  setView('branch');
+  const target = params.get('ancestor');
+  if (branchAncestors.some(person => person.id === target)) {
+    branchTarget = target;
+    fillBranchTargets();
+    renderBranch();
+  }
+  return true;
+}
+
+function clearBranch() {
+  branchTrail = [];
+  branchTarget = '';
+  branchAncestors = [];
+  $('branchQuery').value = '';
+  for (const id of ['branchTarget', 'branchTrail', 'branchPerson', 'branchStatus', 'branchParents']) {
+    $(id).replaceChildren();
+  }
+}
+
+function fillBranchTargets() {
+  const select = $('branchTarget');
+  const query = $('branchQuery').value.trim().toLowerCase();
+  const placeholder = element('option', 'Explore without a target');
+  placeholder.value = '';
+  select.replaceChildren(placeholder);
+  let matches = 0;
+  for (const person of branchAncestors) {
+    const label = [person.name, person.id, person.birth].filter(Boolean).join(' · ');
+    if (query && !label.toLowerCase().includes(query) && person.id !== branchTarget) continue;
+    const option = element('option', label);
+    option.value = person.id;
+    select.append(option);
+    matches++;
+  }
+  if (!matches && query) {
+    const empty = element('option', 'No matching ancestor');
+    empty.disabled = true;
+    select.append(empty);
+  }
+  select.value = branchTarget;
+}
+
+function moveInBranch(index, parent) {
+  branchTrail = branchTrail.slice(0, index + 1);
+  if (parent) branchTrail.push(parent);
+  renderBranch();
+  $('branchPerson').focus();
+}
+
+function renderBranch() {
+  if (branchTrail[0] !== focus) {
+    clearBranch();
+    branchTrail = [focus];
+    branchAncestors = [...Ged.ancestors(tree, focus, Infinity).seen]
+      .filter(id => id !== focus)
+      .map(id => tree.people.get(id))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    fillBranchTargets();
+  }
+
+  const index = branchTrail.length - 1;
+  const current = tree.people.get(branchTrail[index]);
+  const target = tree.people.get(branchTarget);
+  const trail = branchTrail.map((id, generation) => {
+    const item = element('li');
+    const name = tree.people.get(id).name;
+    if (generation === index) {
+      const label = element('span', name);
+      label.setAttribute('aria-current', 'step');
+      item.append(label);
+    } else {
+      const button = element('button', name, 'personLink');
+      button.onclick = () => moveInBranch(generation);
+      item.append(button);
+    }
+    if (generation) {
+      const grade = evidenceRegister.get(id + '|' + branchTrail[generation - 1])?.grade;
+      item.append(element('small', grade || 'Unassessed', 'branch-grade'));
+    }
+    return item;
+  });
+  $('branchTrail').replaceChildren(...trail);
+  $('branchPerson').textContent = current.name;
+
+  let routes = 0;
+  const parents = current.parents.filter(id => !branchTrail.includes(id)).map(id => {
+    const assessment = evidenceRegister.get(id + '|' + current.id);
+    const button = element('button', undefined, 'branch-parent');
+    button.append(element('strong', tree.people.get(id).name),
+      element('span', assessment?.grade || 'Unassessed', 'branch-grade'));
+    if (target && target.id !== current.id &&
+        (id === target.id || Ged.ancestors(tree, id, Infinity).seen.has(target.id))) {
+      button.append(element('span', 'Toward ' + target.name, 'branch-direction'));
+      routes++;
+    }
+    button.onclick = () => moveInBranch(index, id);
+    const card = element('div');
+    card.append(button);
+    if (assessment?.rationale || assessment?.source) {
+      const details = element('details');
+      details.append(element('summary', 'Evidence for this link'));
+      for (const value of [assessment.rationale, assessment.source].filter(Boolean)) {
+        details.append(element('p', value));
+      }
+      card.append(details);
+    }
+    return card;
+  });
+
+  const status = [];
+  if (target?.id === current.id) status.push('Reached ' + target.name + '.');
+  else if (target && !routes) status.push('This branch does not reach ' + target.name + '.');
+  if (!current.parents.length) status.push('No parents recorded.');
+  else if (!parents.length) status.push('The recorded parent links return to people already in this branch.');
+  else if (current.parents.length === 1) status.push('One parent recorded.');
+  if (!evidenceRegister.size && parents.length) status.push('Load a matching evidence register to see link grades.');
+  $('branchStatus').textContent = status.join(' ');
+  $('branchStatus').hidden = !status.length;
+  $('branchParents').replaceChildren(...parents);
+  $('graphSummary').textContent = index ? 'Generation ' + index + ' from ' + tree.people.get(focus).name : 'Branch starting person';
+  personCard(current.id);
+}
+
+$('branchQuery').oninput = fillBranchTargets;
+$('branchQuery').onkeydown = event => {
+  const select = $('branchTarget');
+  const matches = [...select.options].filter(option => option.value && option.value !== branchTarget);
+  if (event.key === 'Enter' && matches.length === 1) {
+    event.preventDefault();
+    branchTarget = matches[0].value;
+    select.value = branchTarget;
+    renderBranch();
+  }
+};
+$('branchTarget').onchange = () => {
+  branchTarget = $('branchTarget').value;
+  fillBranchTargets();
+  renderBranch();
+};
+
 function renderGraph() {
   if (!tree || !focus) return;
   const previous = chartViewport();
   const showEndpoints = view === 'endpoints';
+  const showBranch = view === 'branch';
+  const showChart = !showEndpoints && !showBranch;
+  $('branchPanel').hidden = !showBranch;
+  $('generationControl').hidden = showBranch;
   $('endpointPanel').hidden = !showEndpoints;
-  $('chart').hidden = showEndpoints;
-  $('chartLegend').hidden = showEndpoints;
-  $('downloadSvg').hidden = showEndpoints;
-  chartSvg = showEndpoints ? null : ({pedigree:horizontalPedigree,fan,household,path:kinship}[view])();
+  $('chart').hidden = !showChart;
+  $('chartLegend').hidden = !showChart;
+  $('downloadSvg').hidden = !showChart;
+  chartSvg = !showChart ? null : ({pedigree:horizontalPedigree,fan,household,path:kinship}[view])();
   $('chart').replaceChildren(...(chartSvg ? [chartSvg] : []));
   if (showEndpoints) renderEndpoints();
   $('parentTrace').hidden = view !== 'pedigree';
   $('frontierControls').hidden = view !== 'pedigree';
   $('frontierLegend').hidden = !showFrontier;
   $('frontierToggle').setAttribute('aria-pressed', String(showFrontier));
-  if (view === 'pedigree') traceParents(tracedPerson);
+  if (showBranch) renderBranch();
+  else if (view === 'pedigree') traceParents(tracedPerson);
   else personCard();
   updateChartViewport(previous);
 }
@@ -202,7 +357,7 @@ function treeDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open
 async function treeStorage(action,value){const db=await treeDB();try{return await new Promise((resolve,reject)=>{const tx=db.transaction('trees',action==='get'?'readonly':'readwrite'),store=tx.objectStore('trees');const req=action==='get'?store.get('current'):action==='put'?store.put(value,'current'):store.delete('current');tx.oncomplete=()=>resolve(req.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}finally{db.close()}}
 async function rememberTree(raw,label){try{await treeStorage('put',{raw,label,hash:gedHash,register:{schema:'nfa-evidence-v1',gedcom_sha256:gedHash,relationships:[...evidenceRegister.values()]}});$('fileStatus').textContent+=' · remembered on this device';toast('Tree remembered in this browser')}catch(e){toast('Tree loaded, but browser storage failed')}}
 async function forgetTree(){try{await treeStorage('delete')}catch(e){alert('Could not erase saved tree. Clear this site’s browser data manually.')}}
-(async()=>{try{const saved=await treeStorage('get');if(saved&&!tree&&load(saved.raw,saved.label,false)){gedHash=saved.hash||'';if(saved.register&&gedHash)importRegister(saved.register);$('fileStatus').textContent+=' · restored from this device';go('overview')}}catch(e){toast('Saved tree could not be restored')}})();
+(async()=>{try{const saved=await treeStorage('get');if(saved&&!tree&&load(saved.raw,saved.label,false)){gedHash=saved.hash||'';if(saved.register&&gedHash)importRegister(saved.register);$('fileStatus').textContent+=' · restored from this device';go(view==='branch'?'tree':'overview')}}catch(e){toast('Saved tree could not be restored')}})();
 
 function ancestryDepths(root){const memo=new Map(),visiting=new Set();let cycle=false;function walk(id){if(visiting.has(id)){cycle=true;return new Map()}if(memo.has(id))return memo.get(id);visiting.add(id);const out=new Map([[id,{min:0,max:0,count:1}]]);for(const p of tree.people.get(id)?.parents||[]){if(!tree.people.has(p))continue;for(const [a,v] of walk(p)){if(a===id)continue;const old=out.get(a);out.set(a,{min:Math.min(old?.min??Infinity,v.min+1),max:Math.max(old?.max??0,v.max+1),count:Math.min(Number.MAX_SAFE_INTEGER,(old?.count||0)+v.count)})}}visiting.delete(id);memo.set(id,out);return out}const records=walk(root);return {records,cycle,max:Math.max(0,...[...records.values()].map(v=>v.max))}}
 function pedigreeParents(id, measure, width) {
@@ -731,5 +886,5 @@ async function hashBytes(buf){return Array.from(new Uint8Array(await crypto.subt
 function importRegister(data){if(!tree||!gedHash||data.schema!=='nfa-evidence-v1'||data.gedcom_sha256!==gedHash||!Array.isArray(data.relationships))throw Error('Register does not match loaded GEDCOM');const next=new Map();for(const a of data.relationships){if(!tree.people.get(a.child)?.parents.includes(a.parent)||typeof a.grade!=='string')throw Error('Invalid relationship');const k=a.parent+'|'+a.child;if(next.has(k))throw Error('Duplicate assessment');next.set(k,{...a,grade:a.grade.toLowerCase()==='unknown'&&a.historical_entries?.length?'historical pending':a.grade.toLowerCase()})}evidenceRegister=next;refreshAssessments();renderGraph();toast(next.size+' assessments loaded')}
 evidenceInput.onchange=async()=>{try{importRegister(JSON.parse(await evidenceInput.files[0].text()))}catch(e){toast(e.message)}finally{evidenceInput.value=''}};
 async function unzip(buf){const v=new DataView(buf),u=new Uint8Array(buf),out=new Map();let end=-1;for(let i=u.length-22;i>=Math.max(0,u.length-65557);i--)if(v.getUint32(i,true)===0x06054b50){end=i;break}if(end<0)throw Error('Invalid ZIP');let p=v.getUint32(end+16,true),n=v.getUint16(end+10,true);if(n>1000)throw Error('Too many ZIP entries');for(let i=0;i<n;i++){if(v.getUint32(p,true)!==0x02014b50)throw Error('Invalid ZIP directory');const method=v.getUint16(p+10,true),size=v.getUint32(p+20,true),plain=v.getUint32(p+24,true),nl=v.getUint16(p+28,true),xl=v.getUint16(p+30,true),cl=v.getUint16(p+32,true),off=v.getUint32(p+42,true),name=new TextDecoder().decode(u.slice(p+46,p+46+nl));p+=46+nl+xl+cl;if(!/\.(ged|json)$/i.test(name))continue;if(plain>30000000||v.getUint32(off,true)!==0x04034b50)throw Error('Unsupported ZIP entry');const start=off+30+v.getUint16(off+26,true)+v.getUint16(off+28,true),bytes=u.slice(start,start+size);let data;if(method===0)data=bytes;else if(method===8)data=new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());else throw Error('Unsupported ZIP compression');if(data.length!==plain)throw Error('ZIP size mismatch');out.set(name,data)}return out}
-async function openPackage(file){const files=await unzip(await file.arrayBuffer()),ged=[...files].filter(([n])=>/\.ged$/i.test(n));if(ged.length!==1)throw Error('ZIP must contain exactly one GEDCOM');const [name,bytes]=ged[0],hash=await hashBytes(bytes),raw=new TextDecoder().decode(bytes);const registers=[...files].filter(([n])=>/\.json$/i.test(n)).map(([,b])=>JSON.parse(new TextDecoder().decode(b))).filter(d=>d.schema==='nfa-evidence-v1');if(registers.length>1)throw Error('Multiple registers');if(registers.length&&registers[0].gedcom_sha256!==hash)throw Error('ZIP register checksum mismatch');if(load(raw,name,false)){gedHash=hash;if(registers.length)importRegister(registers[0]);if(confirm('Remember this private archive and evidence in this browser? Anyone using this browser profile may access it.'))await rememberTree(raw,name);else await forgetTree();refreshAssessments();go('evidence')}}
+async function openPackage(file){const files=await unzip(await file.arrayBuffer()),ged=[...files].filter(([n])=>/\.ged$/i.test(n));if(ged.length!==1)throw Error('ZIP must contain exactly one GEDCOM');const [name,bytes]=ged[0],hash=await hashBytes(bytes),raw=new TextDecoder().decode(bytes);const registers=[...files].filter(([n])=>/\.json$/i.test(n)).map(([,b])=>JSON.parse(new TextDecoder().decode(b))).filter(d=>d.schema==='nfa-evidence-v1');if(registers.length>1)throw Error('Multiple registers');if(registers.length&&registers[0].gedcom_sha256!==hash)throw Error('ZIP register checksum mismatch');if(load(raw,name,false)){gedHash=hash;if(registers.length)importRegister(registers[0]);if(confirm('Remember this private archive and evidence in this browser? Anyone using this browser profile may access it.'))await rememberTree(raw,name);else await forgetTree();refreshAssessments();go(view==='branch'?'tree':'evidence')}}
 packageInput.onchange=async()=>{try{await openPackage(packageInput.files[0])}catch(e){toast(e.message)}finally{packageInput.value=''}};

@@ -95,3 +95,19 @@ body:has(.expandedChart[open]) { overflow: hidden; }
 @media (pointer: coarse) {
   .chartTouchHint { display: inline; font-size: 12px; color: var(--muted); }
 }
+
+#branchPanel { padding: 1rem; min-width: 0; }
+.branch-target label { display: grid; gap: .4rem; max-width: 32rem; }
+.branch-target :is(input, select) { width: 100%; min-height: 44px; }
+#branchTrail { display: flex; flex-wrap: wrap; gap: .55rem; list-style: none; padding: 0; margin: 1rem 0; }
+#branchTrail li { display: grid; gap: .2rem; padding: .35rem .65rem; border-left: 2px solid var(--line); }
+#branchTrail button { min-height: 36px; text-align: left; }
+#branchTrail [aria-current="step"] { font-weight: 700; }
+#branchPerson { margin-bottom: .3rem; overflow-wrap: anywhere; }
+#branchParents { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .8rem; }
+#branchParents > div { min-width: 0; }
+.branch-parent { display: flex; align-items: start; flex-wrap: wrap; gap: .4rem .7rem; width: 100%; min-height: 56px; padding: .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--white); color: var(--deep); text-align: left; overflow-wrap: anywhere; }
+.branch-parent:hover { border-color: var(--teal); }
+.branch-grade { width: fit-content; padding: .12rem .5rem; border-radius: .35rem; background: var(--sidebar); color: var(--deep); font-size: .8rem; text-transform: capitalize; }
+.branch-direction { flex-basis: 100%; color: var(--teal); font-size: .85rem; }
+#branchParents details { margin: .35rem .2rem; overflow-wrap: anywhere; }
