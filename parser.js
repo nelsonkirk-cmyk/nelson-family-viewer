@@ -45,5 +45,20 @@ function parse(text) {
 }
 function ancestors(tree,focus,depth){const levels=[[focus]],edges=[],seen=new Set([focus]);for(let i=0;i<depth;i++){const next=[];for(const id of levels[i])for(const p of tree.people.get(id)?.parents||[]){edges.push({child:id,parent:p,signal:tree.pairs.get(p+'|'+id)?.signal});if(!seen.has(p)){seen.add(p);next.push(p)}}if(!next.length)break;levels.push(next)}return{levels,edges,seen}}
 function path(tree,a,b){if(!tree.people.has(a)||!tree.people.has(b))return[];const q=[a],back=new Map([[a,null]]);for(let i=0;i<q.length;i++){const id=q[i];if(id===b){const res=[];for(let cur=id;cur!==null;cur=back.get(cur))res.push(cur);return res.reverse()}const p=tree.people.get(id);for(const n of [...p.parents,...p.childrenIds,...p.spouses])if(!back.has(n)){back.set(n,id);q.push(n)}}return[]}
-const api={parse,ancestors,path};if(typeof module!=='undefined')module.exports=api;else root.Ged=api;
+function endpoints(tree, focus, depth = Infinity) {
+  if (!tree.people.has(focus)) return [];
+  const {levels} = ancestors(tree, focus, depth);
+  const results = [];
+  for (const [generation, ids] of levels.entries()) {
+    for (const id of ids) {
+      const person = tree.people.get(id);
+      const missing = 2 - person.parents.length;
+      if (missing > 0) results.push({person, generation, missing});
+    }
+  }
+  return results.sort((a, b) => a.generation - b.generation ||
+    a.person.name.localeCompare(b.person.name) ||
+    a.person.id.localeCompare(b.person.id));
+}
+const api={parse,ancestors,endpoints,path};if(typeof module!=='undefined')module.exports=api;else root.Ged=api;
 })(typeof window!=='undefined'?window:globalThis);
