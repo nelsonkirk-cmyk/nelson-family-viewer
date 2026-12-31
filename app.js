@@ -113,7 +113,7 @@ function personCard(id=focus){const p=tree.people.get(id),c=$('personCard');c.re
 c.append(element('h4','Parentage assessments'));for(const parent of p.parents){const a=evidenceRegister.get(parent+'|'+id);c.append(element('p',(tree.people.get(parent)?.name||parent)+': '+(a?.grade||'unassessed')));if(a)c.append(element('p',a.rationale+' · '+a.source,'footnote'))}c.append(element('h4','Source pointers'));let cites=new Set(p.cites);for(const id of p.familyIds)for(const s of tree.families.get(id)?.cites||[])cites.add(s);if(!cites.size)c.append(element('p','No direct or family source pointer','footnote'));for(const id of cites){const s=tree.sources.get(id),d=element('details');d.append(element('summary',s?.title||id));d.append(element('pre',s?recordLines(s):'Source ID not found'));c.append(d)}const detail=element('details');detail.append(element('summary','Full individual record'),element('pre',recordLines(p)));c.append(detail);for(const id of p.familyIds){const f=tree.families.get(id),d=element('details');d.append(element('summary','Family record '+id),element('pre',recordLines(f)));c.append(d)}}
 const NS='http://www.w3.org/2000/svg';
 function svgEl(tag,attrs={},text){const n=document.createElementNS(NS,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));if(text!==undefined)n.textContent=text;return n}
-function makeSvg(w,h){const s=svgEl('svg',{xmlns:NS,width:w,height:h,viewBox:'0 0 '+w+' '+h,role:'img','aria-label':'Genealogy chart'});s.append(svgEl('rect',{width:w,height:h,fill:'#f8faf6'}));return s}
+function makeSvg(w,h){const s=svgEl('svg',{xmlns:NS,width:w,height:h,viewBox:'0 0 '+w+' '+h,role:'img','aria-label':'Genealogy chart'});s.dataset.fullWidth=w;s.dataset.fullHeight=h;s.append(svgEl('rect',{width:w,height:h,fill:'#f8faf6'}));return s}
 function titleNode(g,txt){g.append(svgEl('title',{},txt))}
 function labelName(n,max=25){return n.length>max?n.slice(0,max-1)+'…':n}
 function boxNode(s,id,x,y,w=166,h=55,links=null,activate=setFocus){const p=tree.people.get(id),is=id===focus;const pairs=links||p.childrenIds.map(c=>[id,c]);const grades=[...new Set(pairs.map(([a,b])=>evidenceRegister.get(a+'|'+b)?.grade||'unknown'))];const grade=grades.length===1?(grades[0]==='unknown'?null:grades[0]):grades.length>1?'mixed':null;const color=grade==='mixed'?'#b78a28':grade?relationshipColor(...pairs.find(([a,b])=>evidenceRegister.get(a+'|'+b)?.grade===grade)):'#87918d';const g=svgEl('g',{class:'node',tabindex:'0',role:'button','aria-label':p.name});g.append(svgEl('rect',{x:x-w/2,y:y-h/2,width:w,height:h,rx:8,fill:is?'#216e62':grade?color:'#e8efeb',stroke:is?'#18594f':color,'stroke-width':1.5,'stroke-dasharray':grade==='historical pending'?'5 3':'none'}));g.append(svgEl('rect',{x:x-w/2+2,y:y-h/2+3,width:4,height:h-6,rx:2,fill:color}));g.append(svgEl('text',{x:x-w/2+12,y:y-10,fill:is||grade?'#fff':'#183e35','font-family':'Georgia,serif','font-size':12,'font-weight':600},labelName(p.name,w===166 ? 23 : Math.floor((w-22)/6.5))),svgEl('text',{x:x-w/2+12,y:y+3,fill:is||grade?'#fff':'#40564d','font-size':9},labelName([p.birth,p.death].filter(Boolean).join(' – ')||id,26)));if(!is)g.append(svgEl('text',{x:x+w/2-7,y:y+15,'text-anchor':'end','font-size':8,'font-weight':700,fill:grade?'#fff':'#40564d'},grade==='historical pending'?'LINK: HISTORICAL':grade==='mixed'?'LINKS: MIXED':grade?'LINK: '+grade.toUpperCase():'LINK: NOT ASSESSED'));titleNode(g,p.name+' · displayed relationship links: '+(grades.join(', ')||'not assessed'));g.addEventListener('click',()=>activate(id));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate(id)}});s.append(g);return g}
@@ -371,8 +371,6 @@ function horizontalPedigree() {
     (depths.cycle ? 'cycle detected; depth unreliable' : depths.max + ' maximum recorded links');
   s.style.maxWidth = 'none';
   s.style.display = 'block';
-  s.dataset.fullWidth = w;
-  s.dataset.fullHeight = h;
   s.dataset.pedigreeRoot = focus;
   return s;
 }
@@ -523,70 +521,113 @@ function adjustZoom(factor) {
   applyZoom(zoom * factor, anchor);
 }
 
-let gesture;
+const touchPointers = new Map();
+let pinch;
+let suppressTouchClickUntil = 0;
 
-function chartTouches(event) {
-  return Array.from(event.touches).filter(touch => chart.contains(touch.target));
+function pointerPosition(event) {
+  return {x:event.clientX, y:event.clientY};
 }
 
-function touchPoint(touch) {
-  return {x:touch.clientX, y:touch.clientY};
-}
-
-function twoFingerPosition(touches) {
-  const [a, b] = touches.map(touchPoint);
+function pinchGeometry(a, b) {
   return {
     distance:Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
     midpoint:{x:(a.x + b.x) / 2, y:(a.y + b.y) / 2}
   };
 }
 
-chart.addEventListener('touchstart', event => {
-  if (!chartSvg?.dataset.fullWidth) return;
-  const touches = chartTouches(event);
-  if (touches.length >= 2) {
-    if (gesture?.pinch) return;
-    const {distance, midpoint} = twoFingerPosition(touches.slice(0, 2));
-    gesture = {pinch:true, consumed:true, distance, zoom, anchor:chartViewport(midpoint)};
-    event.preventDefault();
-  } else if (touches.length === 1 && !gesture) {
-    gesture = {point:touchPoint(touches[0]), consumed:false};
-  }
-}, {passive:false});
+function resetPinch() {
+  const pointers = [...touchPointers.values()];
+  const first = pointers.find(pointer => pointer.inPanel);
+  const second = pointers.find(pointer => pointer !== first);
+  pinch = null;
+  if (!first || !second) return;
+  const {distance, midpoint} = pinchGeometry(first.position, second.position);
+  first.consumed = true;
+  second.consumed = true;
+  pinch = {first, second, distance, zoom, anchor:chartViewport(midpoint)};
+}
 
-chart.addEventListener('touchmove', event => {
-  if (!gesture || !chartSvg?.dataset.fullWidth) return;
-  const touches = chartTouches(event);
-  if (gesture.pinch && touches.length >= 2) {
-    const {distance, midpoint} = twoFingerPosition(touches.slice(0, 2));
+window.addEventListener('pointerdown', event => {
+  if (event.pointerType !== 'touch' || !chartSvg?.dataset.fullWidth) return;
+  if (!touchPointers.size) suppressTouchClickUntil = 0;
+  const point = pointerPosition(event);
+  touchPointers.set(event.pointerId, {
+    position:point,
+    panFrom:point,
+    inPanel:graphPanel.contains(event.target),
+    inChart:chart.contains(event.target),
+    consumed:false
+  });
+  resetPinch();
+}, {capture:true});
+
+window.addEventListener('pointermove', event => {
+  const pointer = touchPointers.get(event.pointerId);
+  if (!pointer) return;
+  const point = pointerPosition(event);
+  pointer.position = point;
+  if (pinch) {
+    if (pointer !== pinch.first && pointer !== pinch.second) return;
+    const {distance, midpoint} = pinchGeometry(pinch.first.position, pinch.second.position);
     zoomMode = 'manual';
-    applyZoom(gesture.zoom * distance / gesture.distance, gesture.anchor, midpoint);
-    event.preventDefault();
-  } else if (!gesture.pinch && touches.length === 1) {
-    const point = touchPoint(touches[0]);
-    const dx = gesture.point.x - point.x;
-    const dy = gesture.point.y - point.y;
-    if (!gesture.consumed && Math.hypot(dx, dy) < 7) return;
-    event.preventDefault();
+    applyZoom(pinch.zoom * distance / pinch.distance, pinch.anchor, midpoint);
+  } else if (pointer.inChart) {
+    const dx = pointer.panFrom.x - point.x;
+    const dy = pointer.panFrom.y - point.y;
+    if (!pointer.consumed && Math.hypot(dx, dy) < 7) return;
+    pointer.consumed = true;
     chart.scrollLeft += dx;
     chart.scrollTop += dy;
-    gesture = {point, consumed:true};
+    pointer.panFrom = point;
   }
-}, {passive:false});
+}, {capture:true});
 
-chart.addEventListener('touchend', event => {
-  if (!gesture) return;
-  const touches = chartTouches(event);
-  if (gesture.consumed) event.preventDefault();
-  if (gesture.pinch && touches.length >= 2) {
-    const {distance, midpoint} = twoFingerPosition(touches.slice(0, 2));
-    gesture = {pinch:true, consumed:true, distance, zoom, anchor:chartViewport(midpoint)};
-  } else {
-    gesture = touches.length ? {point:touchPoint(touches[0]), consumed:gesture.consumed} : null;
+function releaseTouchPointer(event) {
+  const pointer = touchPointers.get(event.pointerId);
+  if (!pointer) return;
+  if (pointer.consumed) suppressTouchClickUntil = performance.now() + 400;
+  touchPointers.delete(event.pointerId);
+  for (const remaining of touchPointers.values()) remaining.panFrom = remaining.position;
+  resetPinch();
+}
+
+window.addEventListener('pointerup', releaseTouchPointer, {capture:true});
+window.addEventListener('pointercancel', releaseTouchPointer, {capture:true});
+
+graphPanel.addEventListener('click', event => {
+  const fromTouch = event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents;
+  if (fromTouch && performance.now() < suppressTouchClickUntil) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
   }
-}, {passive:false});
+}, {capture:true});
 
-chart.addEventListener('touchcancel', () => { gesture = null; });
+function keepPinchInChart(event) {
+  if (!chartSvg?.dataset.fullWidth || event.touches.length < 2) return;
+  if (Array.from(event.touches).some(touch => graphPanel.contains(touch.target))) {
+    event.preventDefault();
+  }
+}
+
+// Cancel browser-level pinching before the browser takes over the contact stream.
+window.addEventListener('touchstart', keepPinchInChart, {capture:true, passive:false});
+window.addEventListener('touchmove', keepPinchInChart, {capture:true, passive:false});
+
+for (const type of ['gesturestart', 'gesturechange']) {
+  graphPanel.addEventListener(type, event => {
+    if (chartSvg?.dataset.fullWidth) event.preventDefault();
+  });
+}
+
+graphPanel.addEventListener('wheel', event => {
+  if (!event.ctrlKey || !chartSvg?.dataset.fullWidth) return;
+  event.preventDefault();
+  const point = pointerPosition(event);
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? chart.clientHeight : 1;
+  zoomMode = 'manual';
+  applyZoom(zoom * Math.exp(-event.deltaY * unit * .004), chartViewport(point), point);
+}, {passive:false});
 
 function chartButton(label, title, action) {
   const button = element('button', label, 'btn secondary');
@@ -644,10 +685,12 @@ zoomBar.append(less, zoomLabel, more, fitButton, readButton, expandButton, edgeF
 $('frontierControls').before(zoomBar);
 
 function updateChartViewport(previous) {
-  gesture = null;
+  pinch = null;
+  touchPointers.clear();
   const scalable = Boolean(chartSvg?.dataset.fullWidth);
   zoomBar.hidden = !scalable;
   chart.classList.toggle('scalableChart', scalable);
+  graphPanel.classList.toggle('hasScalableChart', scalable);
   if (!scalable || !chart.clientWidth) {
     viewportKey = null;
     return;
@@ -672,7 +715,7 @@ new ResizeObserver(() => {
 const evidencePalette={'verified':'#258653','accepted baseline':'#548773','documented':'#258653','strongly supported':'#2469a1','supported':'#438c91','qualified':'#9b7027','likely':'#926511','candidate':'#7953a5','disputed':'#a45a16','unassessed':'#65736f'};
 function explicitEvidenceGrade(record){const tags=(record?.children||[]).filter(n=>n.tag==='_NFA_IDENTITY_STATUS');const values=[...new Set(tags.map(n=>n.value.trim().toLowerCase()))];const label=values.length===1&&Object.prototype.hasOwnProperty.call(evidencePalette,values[0])?values[0]:'unassessed';return {label,color:evidencePalette[label]}}
 
-function radialAncestry(){const limit=Number($('depth').value)||Infinity,levels=[[focus]],seen=new Set([focus]),edges=[];for(let g=0;g<levels.length&&g<limit;g++){const next=[];for(const id of levels[g])for(const p of tree.people.get(id)?.parents||[]){if(!tree.people.has(p))continue;edges.push([id,p]);if(!seen.has(p)){seen.add(p);next.push(p)}}if(next.length)levels.push(next)}const step=Math.max(180,...levels.map((l,g)=>g?l.length*180/(2*Math.PI*g):0)),R=step*(levels.length-1)+120,w=2*R,s=makeSvg(w,w),pos=new Map();levels.forEach((l,g)=>{if(g)s.append(svgEl('circle',{cx:R,cy:R,r:g*step,fill:'none',stroke:'#a8c0af','stroke-opacity':.45}));l.forEach((id,i)=>{const a=2*Math.PI*i/l.length-Math.PI/2;pos.set(id,{x:R+g*step*Math.cos(a),y:R+g*step*Math.sin(a)})})});for(const [c,p] of edges){const a=pos.get(c),b=pos.get(p);const grade=evidenceRegister.get(p+'|'+c)?.grade,mode=edgeFilter.value,match=mode==='all'||(mode==='assessed'&&grade&&grade!=='unknown')||(mode==='disputed'&&['disputed','rejected','unproven','provisional','historical pending'].includes(grade))||(mode==='unassessed'&&(!grade||grade==='unknown'));const line=svgEl('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:relationshipColor(p,c),'stroke-width':grade&&grade!=='unknown'?8:2,'stroke-dasharray':grade==='historical pending'?'14 8':'none',opacity:match?1:.12});line.append(svgEl('title',{},tree.people.get(p).name+' → '+tree.people.get(c).name+': '+(grade||'Not yet assessed')));s.append(line)}for(const [id,p] of pos)boxNode(s,id,p.x,p.y,166,55,edges.filter(([c,a])=>a===id).map(([c,a])=>[a,c]));s.dataset.fullWidth=w;s.dataset.fullHeight=w;$('graphSummary').textContent=seen.size+' unique people · '+(levels.length-1)+' generations · radial view, shared ancestors merged';return s}
+function radialAncestry(){const limit=Number($('depth').value)||Infinity,levels=[[focus]],seen=new Set([focus]),edges=[];for(let g=0;g<levels.length&&g<limit;g++){const next=[];for(const id of levels[g])for(const p of tree.people.get(id)?.parents||[]){if(!tree.people.has(p))continue;edges.push([id,p]);if(!seen.has(p)){seen.add(p);next.push(p)}}if(next.length)levels.push(next)}const step=Math.max(180,...levels.map((l,g)=>g?l.length*180/(2*Math.PI*g):0)),R=step*(levels.length-1)+120,w=2*R,s=makeSvg(w,w),pos=new Map();levels.forEach((l,g)=>{if(g)s.append(svgEl('circle',{cx:R,cy:R,r:g*step,fill:'none',stroke:'#a8c0af','stroke-opacity':.45}));l.forEach((id,i)=>{const a=2*Math.PI*i/l.length-Math.PI/2;pos.set(id,{x:R+g*step*Math.cos(a),y:R+g*step*Math.sin(a)})})});for(const [c,p] of edges){const a=pos.get(c),b=pos.get(p);const grade=evidenceRegister.get(p+'|'+c)?.grade,mode=edgeFilter.value,match=mode==='all'||(mode==='assessed'&&grade&&grade!=='unknown')||(mode==='disputed'&&['disputed','rejected','unproven','provisional','historical pending'].includes(grade))||(mode==='unassessed'&&(!grade||grade==='unknown'));const line=svgEl('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:relationshipColor(p,c),'stroke-width':grade&&grade!=='unknown'?8:2,'stroke-dasharray':grade==='historical pending'?'14 8':'none',opacity:match?1:.12});line.append(svgEl('title',{},tree.people.get(p).name+' → '+tree.people.get(c).name+': '+(grade||'Not yet assessed')));s.append(line)}for(const [id,p] of pos)boxNode(s,id,p.x,p.y,166,55,edges.filter(([c,a])=>a===id).map(([c,a])=>[a,c]));$('graphSummary').textContent=seen.size+' unique people · '+(levels.length-1)+' generations · radial view, shared ancestors merged';return s}
 
 function relationshipColor(p,c){const a=evidenceRegister.get(p+'|'+c);return ({'documented':'#258653','strongly supported':'#2469a1','provisional':'#b78a28','disputed':'#b85d35','rejected':'#b52c40','unproven':'#7953a5','historical pending':'#7953a5','unknown':'#87918d'})[a?.grade]||'#87918d'}
 
