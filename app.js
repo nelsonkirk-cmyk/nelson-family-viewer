@@ -470,24 +470,27 @@ const expandedChart = element('dialog', undefined, 'expandedChart');
 expandedChart.setAttribute('aria-label', 'Expanded genealogy chart');
 document.body.append(expandedChart);
 
-function chartViewport() {
-  if (!chartSvg?.dataset.fullWidth || !chart.clientWidth) return null;
+function chartCenter() {
   const frame = chart.getBoundingClientRect();
+  return {x:frame.left + chart.clientWidth / 2, y:frame.top + chart.clientHeight / 2};
+}
+
+function chartViewport(point = chartCenter()) {
+  if (!chartSvg?.dataset.fullWidth || !chart.clientWidth) return null;
   const drawing = chartSvg.getBoundingClientRect();
   return {
-    x:clamp((frame.left + chart.clientWidth / 2 - drawing.left) / drawing.width, 0, 1),
-    y:clamp((frame.top + chart.clientHeight / 2 - drawing.top) / drawing.height, 0, 1)
+    x:clamp((point.x - drawing.left) / drawing.width, 0, 1),
+    y:clamp((point.y - drawing.top) / drawing.height, 0, 1)
   };
 }
 
-function moveChartTo(anchor) {
-  const frame = chart.getBoundingClientRect();
+function moveChartTo(anchor, point = chartCenter()) {
   const drawing = chartSvg.getBoundingClientRect();
-  chart.scrollLeft += drawing.left + drawing.width * anchor.x - (frame.left + chart.clientWidth / 2);
-  chart.scrollTop += drawing.top + drawing.height * anchor.y - (frame.top + chart.clientHeight / 2);
+  chart.scrollLeft += drawing.left + drawing.width * anchor.x - point.x;
+  chart.scrollTop += drawing.top + drawing.height * anchor.y - point.y;
 }
 
-function applyZoom(scale, anchor) {
+function applyZoom(scale, anchor, point) {
   const width = Number(chartSvg.dataset.fullWidth);
   const height = Number(chartSvg.dataset.fullHeight);
   zoom = clamp(scale, .0001, 3);
@@ -496,7 +499,7 @@ function applyZoom(scale, anchor) {
   chartSvg.style.marginTop = Math.max(0, (chart.clientHeight - height * zoom) / 2) + 'px';
   zoomLabel.textContent = (zoom * 100).toLocaleString(undefined,
     {maximumFractionDigits:zoom < .1 ? 1 : 0}) + '%';
-  if (anchor) moveChartTo(anchor);
+  if (anchor) moveChartTo(anchor, point);
   fitButton.setAttribute('aria-pressed', String(zoomMode === 'fit'));
   readButton.setAttribute('aria-pressed', String(zoomMode === 'read'));
 }
@@ -519,6 +522,71 @@ function adjustZoom(factor) {
   zoomMode = 'manual';
   applyZoom(zoom * factor, anchor);
 }
+
+let gesture;
+
+function chartTouches(event) {
+  return Array.from(event.touches).filter(touch => chart.contains(touch.target));
+}
+
+function touchPoint(touch) {
+  return {x:touch.clientX, y:touch.clientY};
+}
+
+function twoFingerPosition(touches) {
+  const [a, b] = touches.map(touchPoint);
+  return {
+    distance:Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    midpoint:{x:(a.x + b.x) / 2, y:(a.y + b.y) / 2}
+  };
+}
+
+chart.addEventListener('touchstart', event => {
+  if (!chartSvg?.dataset.fullWidth) return;
+  const touches = chartTouches(event);
+  if (touches.length >= 2) {
+    if (gesture?.pinch) return;
+    const {distance, midpoint} = twoFingerPosition(touches.slice(0, 2));
+    gesture = {pinch:true, consumed:true, distance, zoom, anchor:chartViewport(midpoint)};
+    event.preventDefault();
+  } else if (touches.length === 1 && !gesture) {
+    gesture = {point:touchPoint(touches[0]), consumed:false};
+  }
+}, {passive:false});
+
+chart.addEventListener('touchmove', event => {
+  if (!gesture || !chartSvg?.dataset.fullWidth) return;
+  const touches = chartTouches(event);
+  if (gesture.pinch && touches.length >= 2) {
+    const {distance, midpoint} = twoFingerPosition(touches.slice(0, 2));
+    zoomMode = 'manual';
+    applyZoom(gesture.zoom * distance / gesture.distance, gesture.anchor, midpoint);
+    event.preventDefault();
+  } else if (!gesture.pinch && touches.length === 1) {
+    const point = touchPoint(touches[0]);
+    const dx = gesture.point.x - point.x;
+    const dy = gesture.point.y - point.y;
+    if (!gesture.consumed && Math.hypot(dx, dy) < 7) return;
+    event.preventDefault();
+    chart.scrollLeft += dx;
+    chart.scrollTop += dy;
+    gesture = {point, consumed:true};
+  }
+}, {passive:false});
+
+chart.addEventListener('touchend', event => {
+  if (!gesture) return;
+  const touches = chartTouches(event);
+  if (gesture.consumed) event.preventDefault();
+  if (gesture.pinch && touches.length >= 2) {
+    const {distance, midpoint} = twoFingerPosition(touches.slice(0, 2));
+    gesture = {pinch:true, consumed:true, distance, zoom, anchor:chartViewport(midpoint)};
+  } else {
+    gesture = touches.length ? {point:touchPoint(touches[0]), consumed:gesture.consumed} : null;
+  }
+}, {passive:false});
+
+chart.addEventListener('touchcancel', () => { gesture = null; });
 
 function chartButton(label, title, action) {
   const button = element('button', label, 'btn secondary');
@@ -571,10 +639,12 @@ expandedChart.addEventListener('cancel', event => {
   event.preventDefault();
   closeExpandedChart();
 });
-zoomBar.append(less, zoomLabel, more, fitButton, readButton, expandButton, edgeFilter);
+const touchHint = element('span', 'Pinch to zoom · Drag with one finger to move', 'chartTouchHint');
+zoomBar.append(less, zoomLabel, more, fitButton, readButton, expandButton, edgeFilter, touchHint);
 $('frontierControls').before(zoomBar);
 
 function updateChartViewport(previous) {
+  gesture = null;
   const scalable = Boolean(chartSvg?.dataset.fullWidth);
   zoomBar.hidden = !scalable;
   chart.classList.toggle('scalableChart', scalable);

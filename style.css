@@ -88,3 +88,9 @@
 .expandedChart .graphhead { padding: 6px 12px; }
 .expandedChart #chartLegend { flex: 0 0 auto; }
 body:has(.expandedChart[open]) { overflow: hidden; }
+
+#chart.scalableChart { touch-action: none; }
+.chartTouchHint { display: none; }
+@media (pointer: coarse) {
+  .chartTouchHint { display: inline; font-size: 12px; color: var(--muted); }
+}
