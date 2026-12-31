@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id), by=(sel)=>[...document.querySelectorAll(sel)];
 let evidenceRegister=new Map(),gedHash='',tree=null,focus=null,view='pedigree',mode='flags',page=0,loadedName='',chartSvg=null,activePage='overview',timer;
+let tracedPerson = null;
 const sample=`0 HEAD
 1 SOUR Fictional sample
 1 GEDC
@@ -95,13 +96,13 @@ by('[data-page]').forEach(b=>b.onclick=()=>go(b.dataset.page));by('[data-go]').f
 for(const id of ['loadTop','loadHero','loadTree','loadEmpty','loadEvidence']) $(id).onclick=()=>$('file').click();
 for(const id of ['demo','demoTree'])$(id).onclick=()=>load(sample,'Fictional sample data',true);
 $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;if(/\.zip$/i.test(f.name)){try{await openPackage(f)}catch(e){toast(e.message)}finally{$('file').value=''}return}try{const buf=await f.arrayBuffer(),a=new Uint8Array(buf);let enc=a[0]===255&&a[1]===254?'utf-16le':a[0]===254&&a[1]===255?'utf-16be':'utf-8';const raw=new TextDecoder(enc).decode(buf);if(load(raw,f.name,false)){gedHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),b=>b.toString(16).padStart(2,'0')).join('');if(confirm('Remember this private tree in this browser? Anyone using this browser profile may access it.')) await rememberTree(raw,f.name);else await forgetTree()}}catch(e){toast('Could not read the file: '+e.message)}$('file').value=''};
-function load(raw,label,isSample){try{evidenceRegister.clear();gedHash='';queueMicrotask(refreshAssessments);const t=Ged.parse(raw);tree=t;loadedName=label;focus=t.people.has('@I1@')?'@I1@':t.people.keys().next().value;view='pedigree';page=0;mode='flags';$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('endpointQuery').value='';$('endpointMissing').value='';$('dataLabel').textContent=isSample?'Fictional sample':'File loaded';$('metricsCaption').textContent=label+' · browser-local dataset';$('fileStatus').textContent=label+' · '+t.people.size.toLocaleString()+' people, loaded locally';metrics(t);$('treeEmpty').hidden=true;$('treeWorkspace').hidden=false;$('evidenceEmpty').hidden=true;$('evidenceWorkspace').hidden=false;$('exportDossier').disabled=false;fillSelect('personSelect','',focus);fillSelect('pathTarget','',null);setView('pedigree');go('tree');toast('Loaded '+t.people.size.toLocaleString()+' individuals'+(t.invalid?' ('+t.invalid+' malformed lines)':''));return true;}catch(e){toast(e.message);return false}}
+function load(raw,label,isSample){try{evidenceRegister.clear();gedHash='';queueMicrotask(refreshAssessments);const t=Ged.parse(raw);tree=t;tracedPerson=null;loadedName=label;focus=t.people.has('@I1@')?'@I1@':t.people.keys().next().value;view='pedigree';page=0;mode='flags';$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('endpointQuery').value='';$('endpointMissing').value='';$('dataLabel').textContent=isSample?'Fictional sample':'File loaded';$('metricsCaption').textContent=label+' · browser-local dataset';$('fileStatus').textContent=label+' · '+t.people.size.toLocaleString()+' people, loaded locally';metrics(t);$('treeEmpty').hidden=true;$('treeWorkspace').hidden=false;$('evidenceEmpty').hidden=true;$('evidenceWorkspace').hidden=false;$('exportDossier').disabled=false;fillSelect('personSelect','',focus);fillSelect('pathTarget','',null);setView('pedigree');go('tree');toast('Loaded '+t.people.size.toLocaleString()+' individuals'+(t.invalid?' ('+t.invalid+' malformed lines)':''));return true;}catch(e){toast(e.message);return false}}
 function metrics(t){for(const [id,n] of [['peopleCount',t.people.size],['familyCount',t.families.size],['sourceCount',t.sources.size],['relCount',t.pairs.size],['evSources',t.sources.size],['evCited',[...t.people.values()].filter(p=>p.cites.size).length],['evFlags',t.flags.length],['overviewFlags',t.flags.length]])$(id).textContent=n.toLocaleString()}
-$('clearData').onclick=async()=>{await forgetTree();evidenceRegister.clear();gedHash='';tree=null;refreshAssessments();focus=null;loadedName='';chartSvg=null;$('chart').replaceChildren();$('endpointRows').replaceChildren();$('endpointCount').textContent='';$('endpointQuery').value='';$('graphSummary').textContent='';$('personCard').replaceChildren();$('evRows').replaceChildren();$('personSelect').replaceChildren();$('pathTarget').replaceChildren();$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('treeEmpty').hidden=false;$('treeWorkspace').hidden=true;$('evidenceEmpty').hidden=false;$('evidenceWorkspace').hidden=true;$('exportDossier').disabled=true;for(const id of ['peopleCount','familyCount','relCount','sourceCount','overviewFlags','evSources','evCited','evFlags','graphSummary','evPage'])$(id).textContent='—';$('fileStatus').textContent='No file loaded · GEDCOM stays on your device';$('dataLabel').textContent='No file loaded';$('metricsCaption').textContent='Open a GEDCOM to calculate statistics';go('overview');toast('Loaded records cleared')};
+$('clearData').onclick=async()=>{await forgetTree();evidenceRegister.clear();gedHash='';tree=null;refreshAssessments();focus=null;tracedPerson=null;loadedName='';chartSvg=null;$('traceParents').replaceChildren();$('traceStatus').textContent='';$('chart').replaceChildren();$('endpointRows').replaceChildren();$('endpointCount').textContent='';$('endpointQuery').value='';$('graphSummary').textContent='';$('personCard').replaceChildren();$('evRows').replaceChildren();$('personSelect').replaceChildren();$('pathTarget').replaceChildren();$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('treeEmpty').hidden=false;$('treeWorkspace').hidden=true;$('evidenceEmpty').hidden=false;$('evidenceWorkspace').hidden=true;$('exportDossier').disabled=true;for(const id of ['peopleCount','familyCount','relCount','sourceCount','overviewFlags','evSources','evCited','evFlags','graphSummary','evPage'])$(id).textContent='—';$('fileStatus').textContent='No file loaded · GEDCOM stays on your device';$('dataLabel').textContent='No file loaded';$('metricsCaption').textContent='Open a GEDCOM to calculate statistics';go('overview');toast('Loaded records cleared')};
 function fillSelect(id,query,selected){const select=$(id);const q=query.toLowerCase().trim(),people=[...tree.people.values()].filter(p=>!q||p.name.toLowerCase().includes(q)||p.id.toLowerCase().includes(q)||(p.birthPlace||'').toLowerCase().includes(q)||(p.children||[]).some(n=>['NAME','ALIA'].includes(n.tag)&&String(n.value).toLowerCase().includes(q))).sort((a,b)=>a.name.localeCompare(b.name));select.replaceChildren();for(const p of people){const o=document.createElement('option');o.value=p.id;o.textContent=p.name+' · '+p.id+(p.birth?' · '+p.birth:'');select.append(o)}if(selected&&people.some(p=>p.id===selected))select.value=selected;else if(people.length)select.value=people[0].id;}
-$('personQuery').oninput=()=>{if(!tree)return;fillSelect('personSelect',$('personQuery').value,focus);if($('personSelect').options.length===1){focus=$('personSelect').value;renderGraph()}};const focusButton=element('button','Show selected person','btn primary');$('personSelect').after(focusButton);focusButton.onclick=()=>setFocus($('personSelect').value);$('personSelect').onchange=()=>setFocus($('personSelect').value);$('personQuery').onkeydown=e=>{if(e.key==='Enter'&&$('personSelect').value){e.preventDefault();setFocus($('personSelect').value)}};$('personSelect').onkeydown=e=>{if(e.key==='Enter')setFocus($('personSelect').value)};$('pathQuery').oninput=()=>{if(tree)fillSelect('pathTarget',$('pathQuery').value,$('pathTarget').value)};$('depth').onchange=()=>renderGraph();$('pathButton').onclick=()=>renderGraph();$('pathTarget').onchange=()=>renderGraph();
-function setFocus(id){if(!tree?.people.has(id))return;focus=id;$('personQuery').value='';fillSelect('personSelect','',id);renderGraph();}
-function setView(v){view=v;by('.view').forEach(e=>e.classList.toggle('active',e.dataset.view===v));$('pathControls').hidden=v!=='path';renderGraph()}
+$('personQuery').oninput=()=>{if(!tree)return;fillSelect('personSelect',$('personQuery').value,focus);if($('personSelect').options.length===1){focus=$('personSelect').value;tracedPerson=null;renderGraph()}};const focusButton=element('button','Show selected person','btn primary');$('personSelect').after(focusButton);focusButton.onclick=()=>setFocus($('personSelect').value);$('personSelect').onchange=()=>setFocus($('personSelect').value);$('personQuery').onkeydown=e=>{if(e.key==='Enter'&&$('personSelect').value){e.preventDefault();setFocus($('personSelect').value)}};$('personSelect').onkeydown=e=>{if(e.key==='Enter')setFocus($('personSelect').value)};$('pathQuery').oninput=()=>{if(tree)fillSelect('pathTarget',$('pathQuery').value,$('pathTarget').value)};$('depth').onchange=()=>renderGraph();$('pathButton').onclick=()=>renderGraph();$('pathTarget').onchange=()=>renderGraph();
+function setFocus(id){if(!tree?.people.has(id))return;focus=id;tracedPerson=null;$('personQuery').value='';fillSelect('personSelect','',id);renderGraph();}
+function setView(v){if(v!==view)tracedPerson=null;view=v;by('.view').forEach(e=>e.classList.toggle('active',e.dataset.view===v));$('pathControls').hidden=v!=='path';renderGraph()}
 by('.view').forEach(b=>b.onclick=()=>setView(b.dataset.view));
 function element(tag,txt,cls){const el=document.createElement(tag);if(txt!==undefined)el.textContent=txt;if(cls)el.className=cls;return el}
 function linkPerson(id){const b=element('button',tree.people.get(id)?.name||id,'personLink');b.onclick=()=>setFocus(id);return b}
@@ -113,7 +114,7 @@ function svgEl(tag,attrs={},text){const n=document.createElementNS(NS,tag);Objec
 function makeSvg(w,h){const s=svgEl('svg',{xmlns:NS,width:w,height:h,viewBox:'0 0 '+w+' '+h,role:'img','aria-label':'Genealogy chart'});s.append(svgEl('rect',{width:w,height:h,fill:'#f8faf6'}));return s}
 function titleNode(g,txt){g.append(svgEl('title',{},txt))}
 function labelName(n,max=25){return n.length>max?n.slice(0,max-1)+'…':n}
-function boxNode(s,id,x,y,w=166,h=55,links=null){const p=tree.people.get(id),is=id===focus;const pairs=links||p.childrenIds.map(c=>[id,c]);const grades=[...new Set(pairs.map(([a,b])=>evidenceRegister.get(a+'|'+b)?.grade||'unknown'))];const grade=grades.length===1?(grades[0]==='unknown'?null:grades[0]):grades.length>1?'mixed':null;const color=grade==='mixed'?'#b78a28':grade?relationshipColor(...pairs.find(([a,b])=>evidenceRegister.get(a+'|'+b)?.grade===grade)):'#87918d';const g=svgEl('g',{class:'node',tabindex:'0',role:'button','aria-label':p.name});g.append(svgEl('rect',{x:x-w/2,y:y-h/2,width:w,height:h,rx:8,fill:is?'#216e62':grade?color:'#e8efeb',stroke:is?'#18594f':color,'stroke-width':1.5,'stroke-dasharray':grade==='historical pending'?'5 3':'none'}));g.append(svgEl('rect',{x:x-w/2+2,y:y-h/2+3,width:4,height:h-6,rx:2,fill:color}));g.append(svgEl('text',{x:x-w/2+12,y:y-10,fill:is||grade?'#fff':'#183e35','font-family':'Georgia,serif','font-size':12,'font-weight':600},labelName(p.name,23)),svgEl('text',{x:x-w/2+12,y:y+3,fill:is||grade?'#fff':'#40564d','font-size':9},labelName([p.birth,p.death].filter(Boolean).join(' – ')||id,26)));if(!is)g.append(svgEl('text',{x:x+w/2-7,y:y+15,'text-anchor':'end','font-size':8,'font-weight':700,fill:grade?'#fff':'#40564d'},grade==='historical pending'?'LINK: HISTORICAL':grade==='mixed'?'LINKS: MIXED':grade?'LINK: '+grade.toUpperCase():'LINK: NOT ASSESSED'));titleNode(g,p.name+' · displayed relationship links: '+(grades.join(', ')||'not assessed'));g.addEventListener('click',()=>setFocus(id));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setFocus(id)}});s.append(g)}
+function boxNode(s,id,x,y,w=166,h=55,links=null,activate=setFocus){const p=tree.people.get(id),is=id===focus;const pairs=links||p.childrenIds.map(c=>[id,c]);const grades=[...new Set(pairs.map(([a,b])=>evidenceRegister.get(a+'|'+b)?.grade||'unknown'))];const grade=grades.length===1?(grades[0]==='unknown'?null:grades[0]):grades.length>1?'mixed':null;const color=grade==='mixed'?'#b78a28':grade?relationshipColor(...pairs.find(([a,b])=>evidenceRegister.get(a+'|'+b)?.grade===grade)):'#87918d';const g=svgEl('g',{class:'node',tabindex:'0',role:'button','aria-label':p.name});g.append(svgEl('rect',{x:x-w/2,y:y-h/2,width:w,height:h,rx:8,fill:is?'#216e62':grade?color:'#e8efeb',stroke:is?'#18594f':color,'stroke-width':1.5,'stroke-dasharray':grade==='historical pending'?'5 3':'none'}));g.append(svgEl('rect',{x:x-w/2+2,y:y-h/2+3,width:4,height:h-6,rx:2,fill:color}));g.append(svgEl('text',{x:x-w/2+12,y:y-10,fill:is||grade?'#fff':'#183e35','font-family':'Georgia,serif','font-size':12,'font-weight':600},labelName(p.name,23)),svgEl('text',{x:x-w/2+12,y:y+3,fill:is||grade?'#fff':'#40564d','font-size':9},labelName([p.birth,p.death].filter(Boolean).join(' – ')||id,26)));if(!is)g.append(svgEl('text',{x:x+w/2-7,y:y+15,'text-anchor':'end','font-size':8,'font-weight':700,fill:grade?'#fff':'#40564d'},grade==='historical pending'?'LINK: HISTORICAL':grade==='mixed'?'LINKS: MIXED':grade?'LINK: '+grade.toUpperCase():'LINK: NOT ASSESSED'));titleNode(g,p.name+' · displayed relationship links: '+(grades.join(', ')||'not assessed'));g.addEventListener('click',()=>activate(id));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate(id)}});s.append(g);return g}
 function strokeEdge(s,x1,y1,x2,y2,signal=true){const mid=(y1+y2)/2;s.append(svgEl('path',{d:'M '+x1+' '+y1+' V '+mid+' H '+x2+' V '+y2,fill:'none',stroke:signal?'#8fa99a':'#b77e19','stroke-width':1.4,'stroke-dasharray':signal?'none':'5 4'}))}
 function pedigree(){const depth=Number($('depth').value),a=Ged.ancestors(tree,focus,depth);const levels=a.levels,w=Math.max(680,(Math.max(...levels.map(l=>l.length))+1)*185+30),h=levels.length*115+35,s=makeSvg(w,h),pos=new Map();levels.forEach((l,g)=>{let y=h-65-g*115;l.forEach((id,i)=>pos.set(id,{x:(i+1)*w/(l.length+1),y}));s.append(svgEl('text',{x:12,y:y-34,fill:'#71847b','font-size':11,'font-family':'system-ui'},g===0?'FOCUS':'GEN '+g))});for(const e of a.edges){let p=pos.get(e.parent),c=pos.get(e.child);if(p&&c)strokeEdge(s,c.x,c.y-27,p.x,p.y+27,e.signal)}for(const [id,p] of pos)boxNode(s,id,p.x,p.y);$('graphSummary').textContent=a.seen.size+' unique people · '+(levels.length-1)+' ancestor generations';return s}
 function fan(){const requested=Number($('depth').value)||Infinity;if(requested>6)return radialAncestry();const depth=requested,cx=350,cy=350,R=320,s=makeSvg(700,700),rStep=R/(depth+1);let count=0;const point=(r,a)=>[cx+r*Math.cos(a),cy+r*Math.sin(a)];function segment(id,g,a,b,branch,child){if(g>depth||!id||!tree.people.has(id)||branch.has(id))return;count++;const p=tree.people.get(id),r0=g*rStep,r1=(g+1)*rStep,a1=a+.005,b1=b-.005,[x1,y1]=point(r1,a1),[x2,y2]=point(r1,b1),[x3,y3]=point(r0,b1),[x4,y4]=point(r0,a1),big=b1-a1>Math.PI?1:0;const gr=svgEl('g',{class:'node',tabindex:0,role:'button','aria-label':p.name});gr.append(svgEl('path',{d:'M'+x1+','+y1+' A'+r1+','+r1+' 0 '+big+' 1 '+x2+','+y2+' L'+x3+','+y3+' A'+r0+','+r0+' 0 '+big+' 0 '+x4+','+y4+' Z',fill:relationshipColor(id,child), 'fill-opacity':.28,stroke:relationshipColor(id,child),'stroke-width':2,'stroke-dasharray':evidenceRegister.get(id+'|'+child)?.grade==='historical pending'?'5 3':'none'}));titleNode(gr,p.name);let [tx,ty]=point((r0+r1)/2,(a+b)/2);if((b-a)*(r0+r1)/2>48)gr.append(svgEl('text',{x:tx,y:ty,'text-anchor':'middle','font-size':g>3?9:11,'font-family':'system-ui',fill:'#254e42','dominant-baseline':'middle'},labelName(p.name,g>3?12:18)));gr.addEventListener('click',()=>setFocus(id));gr.addEventListener('keydown',e=>{if(e.key==='Enter')setFocus(id)});s.append(gr);const ps=p.parents,next=new Set([...branch,id]);ps.forEach((parent,i)=>segment(parent,g+1,a+(b-a)*i/Math.max(2,ps.length),a+(b-a)*(i+1)/Math.max(2,ps.length),next,id))}
@@ -165,7 +166,9 @@ function renderGraph() {
   chartSvg = showEndpoints ? null : ({pedigree:horizontalPedigree,fan,household,path:kinship}[view])();
   $('chart').replaceChildren(...(chartSvg ? [chartSvg] : []));
   if (showEndpoints) renderEndpoints();
-  personCard();
+  $('parentTrace').hidden = view !== 'pedigree';
+  if (view === 'pedigree') traceParents(tracedPerson);
+  else personCard();
 }
 function save(name,content,type){const b=new Blob([content],{type}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),500)}
 $('downloadSvg').onclick=()=>{if(chartSvg){save('Nelson-chart.svg',new XMLSerializer().serializeToString(chartSvg),'image/svg+xml');toast('Chart downloaded locally — may contain private records')}}
@@ -180,22 +183,177 @@ async function forgetTree(){try{await treeStorage('delete')}catch(e){alert('Coul
 (async()=>{try{const saved=await treeStorage('get');if(saved&&!tree&&load(saved.raw,saved.label,false)){gedHash=saved.hash||'';if(saved.register&&gedHash)importRegister(saved.register);$('fileStatus').textContent+=' · restored from this device';go('overview')}}catch(e){toast('Saved tree could not be restored')}})();
 
 function ancestryDepths(root){const memo=new Map(),visiting=new Set();let cycle=false;function walk(id){if(visiting.has(id)){cycle=true;return new Map()}if(memo.has(id))return memo.get(id);visiting.add(id);const out=new Map([[id,{min:0,max:0,count:1}]]);for(const p of tree.people.get(id)?.parents||[]){if(!tree.people.has(p))continue;for(const [a,v] of walk(p)){if(a===id)continue;const old=out.get(a);out.set(a,{min:Math.min(old?.min??Infinity,v.min+1),max:Math.max(old?.max??0,v.max+1),count:Math.min(Number.MAX_SAFE_INTEGER,(old?.count||0)+v.count)})}}visiting.delete(id);memo.set(id,out);return out}const records=walk(root);return {records,cycle,max:Math.max(0,...[...records.values()].map(v=>v.max))}}
-function horizontalPedigree(){const depths=ancestryDepths(focus);
- const levels=[[focus]],seen=new Set([focus]),edges=[];
- const limit=$('depth').value==='all'?Infinity:Number($('depth').value);for(let g=0;g<levels.length&&g<limit;g++){const next=[];for(const id of levels[g])for(const p of tree.people.get(id)?.parents||[]){if(!tree.people.has(p))continue;edges.push([id,p]);if(!seen.has(p)){seen.add(p);next.push(p)}}if(next.length)levels.push(next)}
- const w=Math.max(680,levels.length*235+40),h=Math.max(440,...levels.map(l=>l.length*70+60)),s=makeSvg(w,h),pos=new Map();
- levels.forEach((l,g)=>{const x=120+g*235;s.append(svgEl('text',{x,y:20,'text-anchor':'middle',fill:'#71847b','font-size':11},g?'GEN '+g:'FOCUS'));l.forEach((id,i)=>pos.set(id,{x,y:35+(i+.5)*(h-45)/l.length}))});
- for(const [c,p] of edges){const a=pos.get(c),b=pos.get(p),m=(a.x+b.x)/2;const grade=evidenceRegister.get(p+'|'+c)?.grade;const mode=edgeFilter.value;const match=mode==='all'||(mode==='assessed'&&!!grade&&grade!=='unknown')||(mode==='disputed'&&['disputed','rejected','unproven','provisional'].includes(grade))||(mode==='unassessed'&&(!grade||grade==='unknown'));const line=svgEl('path',{d:'M '+(a.x+85)+' '+a.y+' H '+m+' V '+b.y+' H '+(b.x-85),fill:'none',stroke:relationshipColor(p,c),'stroke-width':grade&&grade!=='unknown'?3:1.5,'stroke-dasharray':grade==='historical pending'?'7 4':null,opacity:match?1:.12});line.append(svgEl('title',{},tree.people.get(p).name+' → '+tree.people.get(c).name+': '+(grade||'Not yet assessed')));s.append(line)}
- for(const [id,p] of pos){boxNode(s,id,p.x,p.y,166,55,edges.filter(([c,a])=>a===id).map(([c,a])=>[a,c]));const grade=explicitEvidenceGrade(tree.people.get(id));if(grade.label!=='unassessed')s.append(svgEl('text',{x:p.x+78,y:p.y+23,'text-anchor':'end','font-size':8,fill:grade.color,'pointer-events':'none'},grade.label.toUpperCase()));const d=depths.records.get(id);if(d)s.append(svgEl('text',{x:p.x-78,y:p.y+23,'font-size':8,fill:'#c4d0d9','pointer-events':'none'},'G'+d.min+(d.max!==d.min?'–'+d.max:'')+(d.count>1?' · '+d.count+' paths':'')))}
- $('graphSummary').textContent=tree.people.get(focus).name+' · '+loadedName+' · '+seen.size+' displayed people · '+(levels.length-1)+' shortest-path columns · '+(depths.cycle?'cycle detected; depth unreliable':depths.max+' maximum recorded links');
- s.setAttribute('width',w);s.setAttribute('height',h);s.style.maxWidth='none';s.style.display='block';s.dataset.fullWidth=w;s.dataset.fullHeight=h;return s
+function horizontalPedigree() {
+  const depths = ancestryDepths(focus);
+  const limit = $('depth').value === 'all' ? Infinity : Number($('depth').value);
+  const {levels, edges, seen} = Ged.ancestors(tree, focus, limit);
+  const w = Math.max(680, levels.length * 250 + 40);
+  const h = Math.max(440, ...levels.map(level => level.length * 70 + 60));
+  const s = makeSvg(w, h);
+  s.setAttribute('role', 'group');
+  s.setAttribute('aria-label', 'Horizontal pedigree. Select a person to trace their parents.');
+  const positions = new Map();
+  levels.forEach((level, generation) => {
+    const x = 120 + generation * 250;
+    s.append(svgEl('text', {x, y:20, 'text-anchor':'middle', fill:'#71847b', 'font-size':12},
+      generation ? 'GEN ' + generation : 'FOCUS'));
+    level.forEach((id, index) => positions.set(id, {
+      x,
+      y: 35 + (index + .5) * (h - 45) / level.length,
+      lane: level.length > 1 ? 18 + index * 40 / (level.length - 1) : 38
+    }));
+  });
+
+  const lines = svgEl('g', {'aria-hidden':'true'});
+  const descentLinks = new Map();
+  const mode = edgeFilter.value;
+  for (const {child, parent} of edges) {
+    const from = positions.get(child);
+    const to = positions.get(parent);
+    const forward = to.x > from.x;
+    const outgoing = tree.people.get(child).parents;
+    const offset = (outgoing.indexOf(parent) - (outgoing.length - 1) / 2) * 10;
+    const startX = from.x + 83;
+    const endX = to.x + (forward ? -83 : 83);
+    const turnX = startX + from.lane + Math.sign(offset) * 4;
+    const startY = from.y + offset;
+    const d = 'M ' + startX + ' ' + startY + ' H ' + turnX + ' V ' + to.y + ' H ' + endX;
+    const grade = evidenceRegister.get(parent + '|' + child)?.grade;
+    const assessed = Boolean(grade && grade !== 'unknown');
+    const match = mode === 'all' || (mode === 'assessed' && assessed) ||
+      (mode === 'disputed' && ['disputed','rejected','unproven','provisional'].includes(grade)) ||
+      (mode === 'unassessed' && !assessed);
+    const color = relationshipColor(parent, child);
+    const arrowBase = endX + (forward ? -9 : 9);
+    const group = svgEl('g', {opacity:match ? 1 : .12});
+    group.dataset.child = child;
+    group.dataset.parent = parent;
+    group.dataset.opacity = match ? '1' : '.12';
+    group.append(
+      svgEl('path', {d, fill:'none', stroke:'#f8faf6', 'stroke-width':9, opacity:0}),
+      svgEl('path', {d, fill:'none', stroke:color, 'stroke-width':assessed ? 3 : 2,
+        'stroke-dasharray':grade === 'historical pending' ? '7 4' : 'none'}),
+      svgEl('polygon', {points:[endX,to.y,arrowBase,to.y-5,arrowBase,to.y+5].join(' '), fill:color}),
+      svgEl('title', {}, tree.people.get(child).name + ' → parent: ' +
+        tree.people.get(parent).name + ' · ' + (grade || 'Not yet assessed'))
+    );
+    lines.append(group);
+    if (!descentLinks.has(parent)) descentLinks.set(parent, []);
+    descentLinks.get(parent).push([parent, child]);
+  }
+  s.append(lines);
+
+  for (const [id, {x, y}] of positions) {
+    const node = boxNode(s, id, x, y, 166, 55, descentLinks.get(id) || [], traceParents);
+    node.dataset.person = id;
+    node.setAttribute('aria-pressed', 'false');
+    node.append(svgEl('rect', {x:x-87,y:y-31,width:174,height:62,rx:10,fill:'none',
+      stroke:'#143e33','stroke-width':4,opacity:0,'pointer-events':'none'}));
+    const grade = explicitEvidenceGrade(tree.people.get(id));
+    if (grade.label !== 'unassessed') s.append(svgEl('text', {x:x+78,y:y+23,'text-anchor':'end',
+      'font-size':8,fill:grade.color,'pointer-events':'none'},grade.label.toUpperCase()));
+    const depth = depths.records.get(id);
+    if (depth) s.append(svgEl('text', {x:x-78,y:y+23,'font-size':8,fill:'#aebeb6','pointer-events':'none'},
+      'G' + depth.min + (depth.max !== depth.min ? '–' + depth.max : '') +
+      (depth.count > 1 ? ' · ' + depth.count + ' paths' : '')));
+  }
+
+  $('graphSummary').textContent = tree.people.get(focus).name + ' · ' + loadedName + ' · ' +
+    seen.size + ' displayed people · ' + (levels.length - 1) + ' shortest-path columns · ' +
+    (depths.cycle ? 'cycle detected; depth unreliable' : depths.max + ' maximum recorded links');
+  s.style.maxWidth = 'none';
+  s.style.display = 'block';
+  s.dataset.fullWidth = w;
+  s.dataset.fullHeight = h;
+  s.dataset.pedigreeRoot = focus;
+  return s;
 }
+
+function revealPedigreeNode(node) {
+  const chart = $('chart');
+  const frame = chart.getBoundingClientRect();
+  const person = node.getBoundingClientRect();
+  chart.scrollLeft += person.left + person.width / 2 - (frame.left + chart.clientWidth / 2);
+  chart.scrollTop += person.top + person.height / 2 - (frame.top + chart.clientHeight / 2);
+}
+
+function traceParents(id, reveal = false) {
+  const nodes = [...chartSvg.querySelectorAll('[data-person]')];
+  const selected = nodes.find(node => node.dataset.person === id);
+  tracedPerson = selected ? id : null;
+  const parents = tracedPerson ? tree.people.get(tracedPerson).parents : [];
+  const visibleParents = new Set();
+  for (const line of chartSvg.querySelectorAll('[data-child]')) {
+    const isParentLink = line.dataset.child === tracedPerson;
+    line.setAttribute('opacity', isParentLink ? 1 : tracedPerson ? .16 * Number(line.dataset.opacity) : line.dataset.opacity);
+    line.firstElementChild.setAttribute('opacity', isParentLink ? 1 : 0);
+    if (isParentLink) {
+      visibleParents.add(line.dataset.parent);
+      line.parentNode.append(line);
+    }
+  }
+  for (const node of nodes) {
+    const isSelected = node === selected;
+    const isParent = visibleParents.has(node.dataset.person);
+    node.setAttribute('aria-pressed', String(isSelected));
+    node.lastElementChild.setAttribute('opacity', isSelected || isParent ? 1 : 0);
+    node.lastElementChild.setAttribute('stroke-dasharray', isSelected ? 'none' : '5 3');
+  }
+
+  const status = $('traceStatus');
+  const list = $('traceParents');
+  const actions = $('traceActions');
+  list.replaceChildren();
+  actions.hidden = !tracedPerson;
+  if (!tracedPerson) {
+    status.textContent = 'Lines point from child to parent. Tap a person to trace their parents.';
+    personCard();
+    return;
+  }
+
+  const name = tree.people.get(tracedPerson).name;
+  status.textContent = parents.length ? 'Recorded parents of ' + name : 'No recorded parents for ' + name;
+  for (const parent of parents) {
+    const button = element('button', tree.people.get(parent).name, 'btn secondary');
+    button.type = 'button';
+    if (visibleParents.has(parent)) {
+      button.onclick = () => {
+        traceParents(parent, true);
+        [...chartSvg.querySelectorAll('[data-person]')]
+          .find(node => node.dataset.person === parent)?.focus({preventScroll:true});
+      };
+    } else {
+      button.textContent += ' · beyond chart depth';
+      button.onclick = () => setFocus(parent);
+    }
+    list.append(button);
+  }
+  personCard(tracedPerson);
+  if (reveal && selected) revealPedigreeNode(selected);
+}
+
+$('traceCenter').onclick = () => setFocus(tracedPerson);
+$('traceClear').onclick = () => traceParents(null);
 const zoomBar=document.createElement('div');zoomBar.className='actions';let zoom=1;
 function applyZoom(z){if(!chartSvg?.dataset.fullWidth)return;zoom=Math.max(.01,Math.min(3,z));chartSvg.style.width=(Number(chartSvg.dataset.fullWidth)*zoom)+'px';chartSvg.style.height=(Number(chartSvg.dataset.fullHeight)*zoom)+'px';zoomLabel.textContent=Math.round(zoom*100)+'%'}
 const zoomLabel=document.createElement('span');
 for(const [label,fn] of [['−',()=>applyZoom(zoom/1.3)],['+',()=>applyZoom(zoom*1.3)],['Fit',()=>applyZoom($('chart').clientWidth/Number(chartSvg?.dataset.fullWidth||1))],['Reset',()=>applyZoom(1)],['Download SVG',()=>{if(!chartSvg)return;const copy=chartSvg.cloneNode(true);copy.removeAttribute('style');const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)],{type:'image/svg+xml'}));const a=document.createElement('a');a.href=url;a.download='family-tree.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}]]){const b=document.createElement('button');b.className='btn secondary';b.textContent=label;b.onclick=fn;zoomBar.append(b)}
 const edgeFilter=element('select');for(const [v,t] of [['all','All relationships'],['assessed','Assessed relationships'],['disputed','Needs review'],['unassessed','Not yet assessed']]){const o=element('option',t);o.value=v;edgeFilter.append(o)}edgeFilter.onchange=()=>{if(tree)renderGraph()};zoomBar.append(zoomLabel,edgeFilter);$('chart').before(zoomBar);$('chart').style.overflow='auto';$('chart').style.maxHeight='75vh';
-const observer=new MutationObserver(()=>{zoomBar.hidden=!chartSvg?.dataset.fullWidth;if(chartSvg?.dataset.fullWidth)applyZoom($('chart').clientWidth/Number(chartSvg.dataset.fullWidth))});observer.observe($('chart'),{childList:true});
+let viewportRoot;
+const observer = new MutationObserver(() => {
+  zoomBar.hidden = !chartSvg?.dataset.fullWidth;
+  const root = chartSvg?.dataset.pedigreeRoot;
+  const fit = $('chart').clientWidth / Number(chartSvg?.dataset.fullWidth);
+  if (root) {
+    const sameRoot = viewportRoot === root;
+    applyZoom(sameRoot ? zoom : Math.max(.8, fit));
+    if (!sameRoot) revealPedigreeNode(chartSvg.querySelector('[aria-pressed]'));
+  } else if (chartSvg?.dataset.fullWidth) {
+    applyZoom(fit);
+  }
+  viewportRoot = root;
+});
+observer.observe($('chart'), {childList:true});
 
 const evidencePalette={'verified':'#258653','accepted baseline':'#548773','documented':'#258653','strongly supported':'#2469a1','supported':'#438c91','qualified':'#9b7027','likely':'#926511','candidate':'#7953a5','disputed':'#a45a16','unassessed':'#65736f'};
 function explicitEvidenceGrade(record){const tags=(record?.children||[]).filter(n=>n.tag==='_NFA_IDENTITY_STATUS');const values=[...new Set(tags.map(n=>n.value.trim().toLowerCase()))];const label=values.length===1&&Object.prototype.hasOwnProperty.call(evidencePalette,values[0])?values[0]:'unassessed';return {label,color:evidencePalette[label]}}

@@ -24,3 +24,13 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+#parentTrace {
+  padding: 10px 14px;
+  border-block: 1px solid var(--line);
+  background: #f3f7f2;
+}
+#traceStatus { margin: 0; font-weight: 650; }
+#traceParents, #traceActions { display: flex; flex-wrap: wrap; gap: 6px; }
+#traceParents:not(:empty), #traceActions:not([hidden]) { margin-top: 6px; }
+#traceParents .btn { min-height: 36px; padding: 5px 10px; }
