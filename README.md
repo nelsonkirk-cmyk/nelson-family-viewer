@@ -6,7 +6,7 @@ A dependency-free, browser-local genealogy viewer developed for the Nelson Genea
 
 From this directory, run `python3 -m http.server 8000`. Open http://localhost:8000 and choose your own GEDCOM. Or select **Try sample data** to view invented records. No credentials, packages or server-side data storage are required.
 
-The overview computes statistics only from the locally imported file. Before importing, the overview contains no real family statistics. The GEDCOM is parsed in memory and never transmitted or persisted. The viewer includes a deduplicated pedigree graph with child-to-parent arrows and interactive parent tracing and a Candidate Frontier overlay, radial ancestor fan (which repeats shared ancestor positions), household graph, kinship paths, searchable ancestral endpoints, source catalog, citation-signal review and local SVG/JSON export. The exported files may contain private information.
+The overview computes statistics only from the locally imported file. Before importing, the overview contains no real family statistics. The GEDCOM is parsed in memory and never transmitted or persisted. The viewer includes a deduplicated pedigree graph with recorded parents listed on each card and child-to-parent arrows and interactive parent tracing and a Candidate Frontier overlay, radial ancestor fan (which repeats shared ancestor positions), household graph, kinship paths, searchable ancestral endpoints, source catalog, citation-signal review and local SVG/JSON export. The exported files may contain private information.
 
 ## Data boundary
 
