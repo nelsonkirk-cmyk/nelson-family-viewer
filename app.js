@@ -218,15 +218,15 @@ function pedigreeParents(id, measure, width) {
       }
     }
     if (line) lines.push(line);
-    return {lines, missing:false};
+    return {lines, parent, height:30 + (lines.length - 1) * 16};
   });
   const missing = 2 - parents.length;
   if (missing > 0) {
     const label = showFrontier ? (missing === 1 ? '1 parent missing' : '2 parents missing')
       : (missing === 1 ? 'Other parent unrecorded' : 'No parents recorded');
-    groups.push({lines:[label], missing:true});
+    groups.push({lines:[label], parent:null, height:24});
   }
-  return {groups, missing, height:24 + groups.reduce((sum, group) => sum + group.lines.length * 16, 0)};
+  return {groups, missing, height:24 + groups.reduce((sum, group) => sum + group.height, 0)};
 }
 
 function horizontalPedigree() {
@@ -306,35 +306,49 @@ function horizontalPedigree() {
   s.append(lines);
 
   for (const [id, {x, y}] of positions) {
-    const node = boxNode(s, id, x, y, cardWidth, headerHeight, descentLinks.get(id) || [], traceParents);
+    const node = svgEl('g', {role:'group','aria-label':tree.people.get(id).name});
+    const header = boxNode(node, id, x, y, cardWidth, headerHeight, descentLinks.get(id) || [], traceParents);
+    header.setAttribute('aria-pressed', 'false');
     const {groups, missing, height} = details.get(id);
     const left = x - cardWidth / 2;
     const panelTop = y + headerHeight / 2 - 1;
     const frontier = showFrontier && missing > 0;
     node.dataset.person = id;
-    node.setAttribute('aria-pressed', 'false');
     const parentNames = tree.people.get(id).parents.map(parent => tree.people.get(parent).name);
     const accessibleParents = parentNames.length ? 'Recorded parents: ' + parentNames.join(', ') : 'No parents recorded';
-    node.setAttribute('aria-label', tree.people.get(id).name + ' · ' + accessibleParents +
+    header.setAttribute('aria-label', tree.people.get(id).name + ' · ' + accessibleParents +
       (missing === 1 ? ' · one parent unrecorded' : ''));
-    const panel = svgEl('g', {'aria-hidden':'true'});
+    const panel = svgEl('g');
     panel.append(svgEl('rect', {x:left,y:panelTop,width:cardWidth,height,rx:7,
       fill:frontier ? '#fff6df' : '#fff', stroke:frontier ? '#a97722' : '#a5b5ad'}));
     panel.append(svgEl('text', {x:left+11,y:panelTop+14,fill:'#455d54',
       'font-family':'system-ui, sans-serif','font-size':10,'font-weight':700}, 'Recorded parents'));
-    let baseline = panelTop + 31;
+    let rowTop = panelTop + 20;
     for (const group of groups) {
-      if (!group.missing) panel.append(svgEl('circle', {cx:left+13,cy:baseline-4,r:2,fill:'#216e62'}));
-      for (const line of group.lines) {
-        panel.append(svgEl('text', {x:left+(group.missing ? 11 : 21),y:baseline,
-          fill:group.missing ? (frontier ? '#62450f' : '#52635d') : '#153b31',
-          'font-family':'system-ui, sans-serif','font-size':14,'font-weight':600}, line));
-        baseline += 16;
+      const {parent} = group;
+      const name = parent ? tree.people.get(parent).name : '';
+      const row = parent ? svgEl('a', {href:'#chart', class:'pedigree-parent-link', 'aria-label':name}) : svgEl('g');
+      if (parent) {
+        row.addEventListener('click', event => {
+          event.preventDefault();
+          followPedigreeParent(parent);
+        });
+        row.append(svgEl('rect', {x:left+4,y:rowTop,width:cardWidth-8,height:group.height,rx:4,
+          fill:'transparent'}));
       }
+      group.lines.forEach((line, index) => row.append(svgEl('text', {
+        x:left+11, y:rowTop+19+index*16,
+        fill:parent ? '#175244' : (frontier ? '#62450f' : '#52635d'),
+        'font-family':'system-ui, sans-serif', 'font-size':14, 'font-weight':600,
+        'text-decoration':parent ? 'underline' : 'none'
+      }, line)));
+      panel.append(row);
+      rowTop += group.height;
     }
     node.append(panel);
     node.append(svgEl('rect', {x:left-4,y:y-31,width:cardWidth+8,height:62+height,rx:10,fill:'none',
       stroke:'#143e33','stroke-width':4,opacity:0,'pointer-events':'none'}));
+    s.append(node);
     const grade = explicitEvidenceGrade(tree.people.get(id));
     if (grade.label !== 'unassessed') s.append(svgEl('text', {x:x+cardWidth/2-5,y:y+23,'text-anchor':'end',
       'font-size':8,fill:grade.color,'pointer-events':'none'},grade.label.toUpperCase()));
@@ -363,6 +377,16 @@ function revealPedigreeNode(node) {
   chart.scrollTop += person.top + person.height / 2 - (frame.top + chart.clientHeight / 2);
 }
 
+function followPedigreeParent(parent) {
+  let node = [...chartSvg.querySelectorAll('[data-person]')].find(card => card.dataset.person === parent);
+  if (!node) {
+    setFocus(parent);
+    node = chartSvg.querySelector('[data-person]');
+  }
+  traceParents(parent, true);
+  node?.firstElementChild.focus({preventScroll:true});
+}
+
 function traceParents(id, reveal = false) {
   const nodes = [...chartSvg.querySelectorAll('[data-person]')];
   const selected = nodes.find(node => node.dataset.person === id);
@@ -381,7 +405,7 @@ function traceParents(id, reveal = false) {
   for (const node of nodes) {
     const isSelected = node === selected;
     const isParent = visibleParents.has(node.dataset.person);
-    node.setAttribute('aria-pressed', String(isSelected));
+    node.firstElementChild.setAttribute('aria-pressed', String(isSelected));
     node.lastElementChild.setAttribute('opacity', isSelected || isParent ? 1 : 0);
     node.lastElementChild.setAttribute('stroke-dasharray', isSelected ? 'none' : '5 3');
   }
@@ -392,7 +416,7 @@ function traceParents(id, reveal = false) {
   list.replaceChildren();
   actions.hidden = !tracedPerson;
   if (!tracedPerson) {
-    status.textContent = 'Each card lists its recorded parents. Tap the card to highlight their links.';
+    status.textContent = 'Tap a parent’s name to follow that branch. Tap the card heading to highlight its parent links.';
     personCard();
     return;
   }
@@ -402,16 +426,8 @@ function traceParents(id, reveal = false) {
   for (const parent of parents) {
     const button = element('button', tree.people.get(parent).name, 'btn secondary');
     button.type = 'button';
-    if (visibleParents.has(parent)) {
-      button.onclick = () => {
-        traceParents(parent, true);
-        [...chartSvg.querySelectorAll('[data-person]')]
-          .find(node => node.dataset.person === parent)?.focus({preventScroll:true});
-      };
-    } else {
-      button.textContent += ' · beyond chart depth';
-      button.onclick = () => setFocus(parent);
-    }
+    if (!visibleParents.has(parent)) button.textContent += ' · beyond chart depth';
+    button.onclick = () => followPedigreeParent(parent);
     list.append(button);
   }
   personCard(tracedPerson);
@@ -433,7 +449,7 @@ const observer = new MutationObserver(() => {
   if (root) {
     const sameRoot = viewportRoot === root;
     applyZoom(sameRoot ? zoom : Math.max(1, fit));
-    if (!sameRoot) revealPedigreeNode(chartSvg.querySelector('[aria-pressed]'));
+    if (!sameRoot) revealPedigreeNode(chartSvg.querySelector('[data-person]'));
   } else if (chartSvg?.dataset.fullWidth) {
     applyZoom(fit);
   }

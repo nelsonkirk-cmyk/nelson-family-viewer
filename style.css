@@ -43,3 +43,6 @@
 }
 #frontierLegend { padding: 8px 0 0; }
 #showFrontier { margin-bottom: 10px; }
+
+.pedigree-parent-link:is(:hover, :focus) rect { fill: #e1eee7; }
+.pedigree-parent-link:focus-visible rect { stroke: #216e62; stroke-width: 2px; }
