@@ -2,6 +2,8 @@
 const $=id=>document.getElementById(id), by=(sel)=>[...document.querySelectorAll(sel)];
 let evidenceRegister=new Map(),gedHash='',tree=null,focus=null,view='pedigree',mode='flags',page=0,loadedName='',chartSvg=null,activePage='overview',timer;
 let tracedPerson = null;
+let showFrontier = false;
+const frontierGrades = new Set(['candidate', 'provisional', 'unproven']);
 const sample=`0 HEAD
 1 SOUR Fictional sample
 1 GEDC
@@ -96,7 +98,7 @@ by('[data-page]').forEach(b=>b.onclick=()=>go(b.dataset.page));by('[data-go]').f
 for(const id of ['loadTop','loadHero','loadTree','loadEmpty','loadEvidence']) $(id).onclick=()=>$('file').click();
 for(const id of ['demo','demoTree'])$(id).onclick=()=>load(sample,'Fictional sample data',true);
 $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;if(/\.zip$/i.test(f.name)){try{await openPackage(f)}catch(e){toast(e.message)}finally{$('file').value=''}return}try{const buf=await f.arrayBuffer(),a=new Uint8Array(buf);let enc=a[0]===255&&a[1]===254?'utf-16le':a[0]===254&&a[1]===255?'utf-16be':'utf-8';const raw=new TextDecoder(enc).decode(buf);if(load(raw,f.name,false)){gedHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),b=>b.toString(16).padStart(2,'0')).join('');if(confirm('Remember this private tree in this browser? Anyone using this browser profile may access it.')) await rememberTree(raw,f.name);else await forgetTree()}}catch(e){toast('Could not read the file: '+e.message)}$('file').value=''};
-function load(raw,label,isSample){try{evidenceRegister.clear();gedHash='';queueMicrotask(refreshAssessments);const t=Ged.parse(raw);tree=t;tracedPerson=null;loadedName=label;focus=t.people.has('@I1@')?'@I1@':t.people.keys().next().value;view='pedigree';page=0;mode='flags';$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('endpointQuery').value='';$('endpointMissing').value='';$('dataLabel').textContent=isSample?'Fictional sample':'File loaded';$('metricsCaption').textContent=label+' · browser-local dataset';$('fileStatus').textContent=label+' · '+t.people.size.toLocaleString()+' people, loaded locally';metrics(t);$('treeEmpty').hidden=true;$('treeWorkspace').hidden=false;$('evidenceEmpty').hidden=true;$('evidenceWorkspace').hidden=false;$('exportDossier').disabled=false;fillSelect('personSelect','',focus);fillSelect('pathTarget','',null);setView('pedigree');go('tree');toast('Loaded '+t.people.size.toLocaleString()+' individuals'+(t.invalid?' ('+t.invalid+' malformed lines)':''));return true;}catch(e){toast(e.message);return false}}
+function load(raw,label,isSample){try{evidenceRegister.clear();gedHash='';queueMicrotask(refreshAssessments);const t=Ged.parse(raw);tree=t;tracedPerson=null;showFrontier=false;loadedName=label;focus=t.people.has('@I1@')?'@I1@':t.people.keys().next().value;view='pedigree';page=0;mode='flags';$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('endpointQuery').value='';$('endpointMissing').value='';$('dataLabel').textContent=isSample?'Fictional sample':'File loaded';$('metricsCaption').textContent=label+' · browser-local dataset';$('fileStatus').textContent=label+' · '+t.people.size.toLocaleString()+' people, loaded locally';metrics(t);$('treeEmpty').hidden=true;$('treeWorkspace').hidden=false;$('evidenceEmpty').hidden=true;$('evidenceWorkspace').hidden=false;$('exportDossier').disabled=false;fillSelect('personSelect','',focus);fillSelect('pathTarget','',null);setView('pedigree');go('tree');toast('Loaded '+t.people.size.toLocaleString()+' individuals'+(t.invalid?' ('+t.invalid+' malformed lines)':''));return true;}catch(e){toast(e.message);return false}}
 function metrics(t){for(const [id,n] of [['peopleCount',t.people.size],['familyCount',t.families.size],['sourceCount',t.sources.size],['relCount',t.pairs.size],['evSources',t.sources.size],['evCited',[...t.people.values()].filter(p=>p.cites.size).length],['evFlags',t.flags.length],['overviewFlags',t.flags.length]])$(id).textContent=n.toLocaleString()}
 $('clearData').onclick=async()=>{await forgetTree();evidenceRegister.clear();gedHash='';tree=null;refreshAssessments();focus=null;tracedPerson=null;loadedName='';chartSvg=null;$('traceParents').replaceChildren();$('traceStatus').textContent='';$('chart').replaceChildren();$('endpointRows').replaceChildren();$('endpointCount').textContent='';$('endpointQuery').value='';$('graphSummary').textContent='';$('personCard').replaceChildren();$('evRows').replaceChildren();$('personSelect').replaceChildren();$('pathTarget').replaceChildren();$('personQuery').value='';$('pathQuery').value='';$('evSearch').value='';$('treeEmpty').hidden=false;$('treeWorkspace').hidden=true;$('evidenceEmpty').hidden=false;$('evidenceWorkspace').hidden=true;$('exportDossier').disabled=true;for(const id of ['peopleCount','familyCount','relCount','sourceCount','overviewFlags','evSources','evCited','evFlags','graphSummary','evPage'])$(id).textContent='—';$('fileStatus').textContent='No file loaded · GEDCOM stays on your device';$('dataLabel').textContent='No file loaded';$('metricsCaption').textContent='Open a GEDCOM to calculate statistics';go('overview');toast('Loaded records cleared')};
 function fillSelect(id,query,selected){const select=$(id);const q=query.toLowerCase().trim(),people=[...tree.people.values()].filter(p=>!q||p.name.toLowerCase().includes(q)||p.id.toLowerCase().includes(q)||(p.birthPlace||'').toLowerCase().includes(q)||(p.children||[]).some(n=>['NAME','ALIA'].includes(n.tag)&&String(n.value).toLowerCase().includes(q))).sort((a,b)=>a.name.localeCompare(b.name));select.replaceChildren();for(const p of people){const o=document.createElement('option');o.value=p.id;o.textContent=p.name+' · '+p.id+(p.birth?' · '+p.birth:'');select.append(o)}if(selected&&people.some(p=>p.id===selected))select.value=selected;else if(people.length)select.value=people[0].id;}
@@ -155,6 +157,15 @@ function renderEndpoints() {
 
 $('endpointQuery').oninput = renderEndpoints;
 $('endpointMissing').onchange = renderEndpoints;
+$('frontierToggle').onclick = () => {
+  showFrontier = !showFrontier;
+  renderGraph();
+};
+$('showFrontier').onclick = () => {
+  showFrontier = true;
+  setView('pedigree');
+  $('frontierToggle').focus({preventScroll:true});
+};
 
 function renderGraph() {
   if (!tree || !focus) return;
@@ -167,6 +178,9 @@ function renderGraph() {
   $('chart').replaceChildren(...(chartSvg ? [chartSvg] : []));
   if (showEndpoints) renderEndpoints();
   $('parentTrace').hidden = view !== 'pedigree';
+  $('frontierControls').hidden = view !== 'pedigree';
+  $('frontierLegend').hidden = !showFrontier;
+  $('frontierToggle').setAttribute('aria-pressed', String(showFrontier));
   if (view === 'pedigree') traceParents(tracedPerson);
   else personCard();
 }
@@ -223,7 +237,8 @@ function horizontalPedigree() {
     const match = mode === 'all' || (mode === 'assessed' && assessed) ||
       (mode === 'disputed' && ['disputed','rejected','unproven','provisional'].includes(grade)) ||
       (mode === 'unassessed' && !assessed);
-    const color = relationshipColor(parent, child);
+    const tentative = showFrontier && frontierGrades.has(grade);
+    const color = tentative ? '#7953a5' : relationshipColor(parent, child);
     const arrowBase = endX + (forward ? -9 : 9);
     const group = svgEl('g', {opacity:match ? 1 : .12});
     group.dataset.child = child;
@@ -232,7 +247,7 @@ function horizontalPedigree() {
     group.append(
       svgEl('path', {d, fill:'none', stroke:'#f8faf6', 'stroke-width':9, opacity:0}),
       svgEl('path', {d, fill:'none', stroke:color, 'stroke-width':assessed ? 3 : 2,
-        'stroke-dasharray':grade === 'historical pending' ? '7 4' : 'none'}),
+        'stroke-dasharray':tentative || grade === 'historical pending' ? '7 4' : 'none'}),
       svgEl('polygon', {points:[endX,to.y,arrowBase,to.y-5,arrowBase,to.y+5].join(' '), fill:color}),
       svgEl('title', {}, tree.people.get(child).name + ' → parent: ' +
         tree.people.get(parent).name + ' · ' + (grade || 'Not yet assessed'))
@@ -247,6 +262,17 @@ function horizontalPedigree() {
     const node = boxNode(s, id, x, y, 166, 55, descentLinks.get(id) || [], traceParents);
     node.dataset.person = id;
     node.setAttribute('aria-pressed', 'false');
+    const person = tree.people.get(id);
+    const missing = 2 - person.parents.length;
+    if (showFrontier && missing > 0) {
+      const label = missing === 1 ? '1 parent missing' : '2 parents missing';
+      node.setAttribute('aria-label', person.name + ' · ' + label);
+      node.append(
+        svgEl('rect', {x:x-83,y:y+28,width:111,height:13,rx:5,fill:'#fff6df',
+          stroke:'#a97722','stroke-width':1}),
+        svgEl('text', {x:x-75,y:y+38,fill:'#62450f','font-size':10,'font-weight':700}, label)
+      );
+    }
     node.append(svgEl('rect', {x:x-87,y:y-31,width:174,height:62,rx:10,fill:'none',
       stroke:'#143e33','stroke-width':4,opacity:0,'pointer-events':'none'}));
     const grade = explicitEvidenceGrade(tree.people.get(id));

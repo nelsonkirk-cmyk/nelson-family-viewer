@@ -34,3 +34,12 @@
 #traceParents, #traceActions { display: flex; flex-wrap: wrap; gap: 6px; }
 #traceParents:not(:empty), #traceActions:not([hidden]) { margin-top: 6px; }
 #traceParents .btn { min-height: 36px; padding: 5px 10px; }
+
+#frontierControls { padding: 8px 14px; }
+#frontierToggle[aria-pressed="true"] {
+  color: #624477;
+  background: #f3edf8;
+  border-color: #7953a5;
+}
+#frontierLegend { padding: 8px 0 0; }
+#showFrontier { margin-bottom: 10px; }
